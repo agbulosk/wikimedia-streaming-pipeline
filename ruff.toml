@@ -1,0 +1,6 @@
+[lint]
+select = ["I", "E", "D", "F", "W", "ANN"]
+ignore = ["D104"]
+
+[lint.pydocstyle]
+convention = "google"

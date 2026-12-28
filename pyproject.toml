@@ -6,9 +6,6 @@ requires-python = ">=3.12"
 dependencies = []
 dynamic = ["version"]
 
-[project.scripts]
-wikistream = "wikistream:main"
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -15,6 +15,13 @@ repos:
         types: [python]
         files: ^src/
 
+      - id: ruff-lint
+        name: ruff lint
+        entry: uv run ruff check
+        language: system
+        types: [python]
+        files: ^src/
+
       - id: ty-check
         name: ty check
         entry: uv run ty check src --exclude "**/tests/**" --exclude "**/test_*.py" --exclude "**/*_test.py" --exclude "**/conftest.py"
