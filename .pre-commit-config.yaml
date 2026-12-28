@@ -1,0 +1,24 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-sort-imports
+        name: ruff (sort imports)
+        entry: uv run ruff check --select I --fix
+        language: system
+        types: [python]
+        files: ^src/
+
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+        files: ^src/
+
+      - id: ty-check
+        name: ty check
+        entry: uv run ty check src --exclude "**/tests/**" --exclude "**/test_*.py" --exclude "**/*_test.py" --exclude "**/conftest.py"
+        language: system
+        types: [python]
+        files: ^src/
+        pass_filenames: false

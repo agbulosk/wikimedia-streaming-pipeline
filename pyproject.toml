@@ -19,4 +19,10 @@ path = "__about__.py"
 [dependency-groups]
 dev = [
     "hatchling>=1.33.0",
+    "pre-commit>=4.7.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]
+test = [
+    "pytest>=9.2.0",
 ]
