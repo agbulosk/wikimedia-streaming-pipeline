@@ -25,6 +25,8 @@ From [milestone-1-progress.md](milestone-1-progress.md):
 
 ## Concepts to learn
 
+Diagrams of this part of the pipeline, plus how a laptop setup differs from an industry one: [milestone-2-architecture.md](milestone-2-architecture.md).
+
 | Concept | Why it matters here |
 |---|---|
 | KRaft mode (no ZooKeeper) | How a single Kafka node manages itself |
@@ -54,7 +56,7 @@ Write your prediction before running each test.
 
 **Test C: restart.** Send a message, run `docker compose down`, then `docker compose up`. Is the message still there?
 
-- Prediction:
+- Prediction: **Yes, if Kafka's data folder is on a named volume.** `down` deletes the containers and the network but keeps named volumes. `up` creates a new Kafka container and mounts the same volume, so Kafka finds its topics and messages again. Without a volume, the messages lived inside the container and would be lost with it. Check with `docker volume ls` before and after. (Written after a walkthrough of containers vs volumes; see [the diagrams](milestone-2-architecture.md#4-lifecycle-what-each-command-keeps).)
 - Result:
 
 **Test D: restart with `-v`.** Same as test C, but with `docker compose down -v`.
