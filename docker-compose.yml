@@ -8,7 +8,9 @@ services:
     hostname: kafka
     ports:
       # Publish the EXTERNAL listener so clients on the Mac can reach it.
-      - "9092:9092"
+      # Bound to 127.0.0.1 so other devices on the network can't reach this
+      # unauthenticated, unencrypted Kafka.
+      - "127.0.0.1:9092:9092"
     environment:
       # Setting any KAFKA_* variable replaces the image's default config,
       # so every required setting is listed here.

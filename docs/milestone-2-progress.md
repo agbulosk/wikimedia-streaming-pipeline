@@ -129,7 +129,7 @@ Client: **`kcat`** (`brew install kcat`), a small command-line Kafka client buil
 - [x] Write `docker-compose.yml`: one KRaft broker, a named volume, listeners reachable from the host. (`CONTROLLER` 9093, `INTERNAL` `kafka:19092`, `EXTERNAL` `localhost:9092`.)
 - [ ] Optional: add a Kafka UI service.
 - [x] Settle decisions #1 and #10 (above): 3 partitions, key `wiki:title`; 2 days / 5 GB per partition / 256 MB segments.
-- [ ] Create the `raw` topic with the chosen partitions and retention.
+- [x] Create the `raw` topic with the chosen partitions and retention. Created 2026-12-29 with `kafka-topics.sh --create --topic raw --partitions 3 --replication-factor 1 --config retention.ms=172800000 --config retention.bytes=5368709120 --config segment.bytes=268435456` (run via `docker exec kafka … --bootstrap-server kafka:19092`). `--describe` confirmed `PartitionCount: 3`, `ReplicationFactor: 1`, all three configs, and `Leader: 1` for partitions 0–2. A `down -v` deletes it; re-run the command afterwards.
 - [x] Send and read a test message from the host (kcat, topic `test`).
 - [x] Run tests C–F and record the results. (C and E done; D and F skipped.)
 - [ ] Document how to start and stop Kafka in the README.
