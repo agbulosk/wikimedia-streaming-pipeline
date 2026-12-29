@@ -69,32 +69,52 @@ Write your prediction before running each test.
 **Test C: restart.** Send a message, run `docker compose down`, then `docker compose up`. Is the message still there?
 
 - Prediction: **Yes, if Kafka's data folder is on a named volume.** `down` deletes the containers and the network but keeps named volumes. `up` creates a new Kafka container and mounts the same volume, so Kafka finds its topics and messages again. Without a volume, the messages lived inside the container and would be lost with it. Check with `docker volume ls` before and after. (Written after a walkthrough of containers vs volumes; see [the diagrams](milestone-2-architecture.md#4-lifecycle-what-each-command-keeps).)
-- Result:
+- Result (2026-12-29, pass 1 of `docker-compose.yml`): **prediction confirmed.**
+  - Created topic `test`, sent `hello before restart`, and read it back (control check: 1 message).
+  - `docker compose down` removed the `kafka` container and the network, and didn't touch the volume. `docker volume ls` still listed `wikimedia-streaming-pipeline_kafka-data`.
+  - `docker compose up -d` created a new container and network, with no "Volume … Creating" line: it reused the existing volume.
+  - Reading from the beginning printed `hello before restart` again (1 message).
+  - Side finding: the image declares `VOLUME` for `/etc/kafka/secrets` and `/mnt/shared/config` too, so Docker creates two anonymous volumes per container. They aren't reused after `down` → `up` and are left behind unused; clean up with `docker volume prune`.
+  - Noise to ignore: the console consumer ends with `ERROR … TimeoutException` when `--timeout-ms` expires; the `[error][cds]` lines at startup are a disabled Java startup optimisation, not a Kafka error.
 
 **Test D: restart with `-v`.** Same as test C, but with `docker compose down -v`.
 
 - Prediction:
-- Result:
+  1. Will the `test` topic still exist after `down -v` → `up`? **No.**
+  2. Will `hello before restart` still be readable? **No.**
+  3. What will `docker volume ls` show after `down -v`, and after `up`?
+     - (a) After `down -v`: **none of the four**: not the named `kafka-data`, not the current container's 2 anonymous volumes, and not the 2 left behind by the first container.
+     - (b) After `up`: *(not answered)*
+- Result: **skipped (2026-12-29).** Understood from the walkthrough: `down -v` deletes the named volume, so all topics, messages and committed consumer offsets are gone, with no confirmation prompt. Can be run later on throwaway data.
 
 **Test E: host access.** Send and read a message from a client on your host, not from inside the container.
 
+Client: **`kcat`** (`brew install kcat`), a small command-line Kafka client built on librdkafka. No Java and no project dependency; `kcat -L` shows the addresses Kafka advertises.
+
 - Prediction (what could stop it from connecting?):
+  - Step 1, pass 1 config (no published port): `kcat -b localhost:9092 -L` → **connection refused**, because no port is published.
 - Result:
+  - Step 1: **prediction confirmed.** Every attempt on `127.0.0.1:9092` (IPv4) and `[::1]:9092` (IPv6) failed with `Connection refused (after 0ms)`. kcat retried for ~5 s, then gave up: `Failed to acquire metadata: Local: Broker transport failure`. "Refused" in 0–1 ms means nothing on the Mac listens on 9092 at all, as opposed to a timeout, where something is there but doesn't answer.
+  - Steps 2–3 (publish the port but keep advertising `kafka:19092`): skipped. With that setup, `-L` works but sending or reading fails, because the Mac can't resolve `kafka`.
+  - Step 4, the fix: a third listener `EXTERNAL://:9092`, advertised as `localhost:9092`, with port `9092:9092` published. `INTERNAL` stays `kafka:19092` for containers, and `CONTROLLER` stays on 9093.
+    - `kcat -b localhost:9092 -L` → `broker 1 at localhost:9092 (controller)`; topics `test` and `__consumer_offsets` (50 partitions, auto-created when the Test C console consumer committed offsets).
+    - `echo "hello from my mac" | kcat -b localhost:9092 -t test -P` → sent (no output).
+    - `kcat -b localhost:9092 -t test -C -e` → `hello before restart` (sent inside the container) and `hello from my mac`; end of topic at offset 2. **Host send and read work.** Both listeners share the same data.
 
 **Test F: retention.** Create a throwaway topic with a very short retention, write a few messages, and wait. When do they disappear?
 
 - Prediction:
-- Result:
+- Result: **skipped (2026-12-29).** Decision #10 will be settled on paper from milestone 1's measurements instead.
 
 ## Checklist
 
 - [x] Choose a Kafka image that supports KRaft: `apache/kafka:4.4.0` (see [Design decisions](#design-decisions-to-settle)).
-- [ ] Write `docker-compose.yml`: one KRaft broker, a named volume, listeners reachable from the host.
+- [x] Write `docker-compose.yml`: one KRaft broker, a named volume, listeners reachable from the host. (`CONTROLLER` 9093, `INTERNAL` `kafka:19092`, `EXTERNAL` `localhost:9092`.)
 - [ ] Optional: add a Kafka UI service.
 - [ ] Settle decisions #1 and #10 (above).
 - [ ] Create the `raw` topic with the chosen partitions and retention.
-- [ ] Send and read a test message from the host.
-- [ ] Run tests C–F and record the results.
+- [x] Send and read a test message from the host (kcat, topic `test`).
+- [x] Run tests C–F and record the results. (C and E done; D and F skipped.)
 - [ ] Document how to start and stop Kafka in the README.
 - [ ] Answer the homework questions.
 - [ ] Self-check against the goal, then set `CLAUDE.md` → **Current milestone: 3 — Producer**.
