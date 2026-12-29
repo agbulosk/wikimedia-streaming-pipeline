@@ -40,6 +40,18 @@ Diagrams of this part of the pipeline, plus how a laptop setup differs from an i
 
 Write the decision and the reasoning before configuring it.
 
+**Kafka image (decided 2026-12-29):** `apache/kafka:4.4.0`
+
+- **Why this image:** official image from the Apache Kafka project; standard JVM Kafka, so what I learn transfers anywhere; settings match the Apache Kafka docs; KRaft single-node (broker + controller combined) by default; updated with every Kafka release.
+- **Why this tag:** newest stable release (published 2026-10-22), built for `arm64` (Apple Silicon). Pinned instead of `latest` so the image can't change underneath me. 4.4.1 was still a release candidate when chosen.
+- **Rejected:**
+  - `apache/kafka-native`: experimental, local testing only, no JVM tooling.
+  - `confluentinc/cp-kafka`: Confluent's packaging, with its own version numbers and env-var style; its extras aren't needed here.
+  - `bitnami/kafka`: free images moved to `bitnamilegacy` and no longer updated.
+- **Watch out for:**
+  - The default data folder is `/tmp/kraft-combined-logs`. Mount the named volume there, or set Kafka's data path and mount that path instead, or Test C fails.
+  - Tutorials written for Confluent or Bitnami images use different env-var names. Check which image a guide uses before copying settings.
+
 **#1 Topic design:** how many partitions for the `raw` topic? What is the message key, and what ordering does it give?
 
 - My decision:
@@ -76,7 +88,7 @@ Write your prediction before running each test.
 
 ## Checklist
 
-- [ ] Choose a Kafka image that supports KRaft.
+- [x] Choose a Kafka image that supports KRaft: `apache/kafka:4.4.0` (see [Design decisions](#design-decisions-to-settle)).
 - [ ] Write `docker-compose.yml`: one KRaft broker, a named volume, listeners reachable from the host.
 - [ ] Optional: add a Kafka UI service.
 - [ ] Settle decisions #1 and #10 (above).
