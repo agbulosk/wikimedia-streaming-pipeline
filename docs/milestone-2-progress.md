@@ -52,15 +52,32 @@ Write the decision and the reasoning before configuring it.
   - The default data folder is `/tmp/kraft-combined-logs`. Mount the named volume there, or set Kafka's data path and mount that path instead, or Test C fails.
   - Tutorials written for Confluent or Bitnami images use different env-var names. Check which image a guide uses before copying settings.
 
-**#1 Topic design:** how many partitions for the `raw` topic? What is the message key, and what ordering does it give?
+**#1 Topic design (decided 2026-12-29):** how many partitions for the `raw` topic? What is the message key, and what ordering does it give?
 
-- My decision:
+- My decision: **3 partitions; key = `wiki` + `:` + `title`** (e.g. `enwiki:Python`). Replication factor 1 (single broker).
 - Reasoning:
+  - **Partitions:** ~45 events/s (bursts maybe 300/s) is far below what one partition handles, so throughput doesn't decide it. 3 partitions let up to 3 consumers in a group share the work, so milestones 4–5 can show consumer groups and rebalancing; 1 partition would show nothing. Partitions can be added later but never removed, and adding them remaps keys (breaking per-key order for existing data), so choose now.
+  - **Key:** the same key always goes to the same partition, in order. `wiki:title` gives **per-page ordering** (all changes to one page in the order the producer sent them) and spreads evenly across millions of pages.
+    - Rejected: no key (no ordering, nothing to learn); `meta.id` (unique, so no useful ordering, and Kafka doesn't dedupe by key); `wiki` alone (skewed: a few wikis dominate one partition).
+  - **Limit:** order is "as received". Milestone 1 showed the source isn't ordered across datacenters, so this isn't a guaranteed true edit order. Dedup on `meta.id` stays the consumer's job.
 
-**#10 Retention:** what retention fits my laptop, based on measured events/s × event size?
+**#10 Retention (decided 2026-12-29):** what retention fits my laptop, based on measured events/s × event size?
 
-- My decision:
+- My decision (topic-level settings on `raw`):
+
+  | Setting | Value |
+  |---|---|
+  | `retention.ms` | `172800000` (2 days) |
+  | `retention.bytes` | `5368709120` (5 GB **per partition** → 15 GB max for 3 partitions) |
+  | `segment.bytes` | `268435456` (256 MB) |
+
 - Reasoning:
+  - Volume: ~45 events/s × ~1.3 KB ≈ 5 GB/day uncompressed, so 2 days ≈ 10 GB. Producer compression (milestone 3) should cut this further.
+  - 2 days covers a weekend with the Mac off or the consumer broken. Longer outages can be backfilled from Wikimedia's ~7-day history with `since=`.
+  - `retention.bytes` is a safety cap for bursts. It's per partition, so the total is 3 × 5 GB.
+  - Kafka deletes whole segments only. The 1 GB default would take most of a day to fill per partition, so deletion would be coarse. 256 MB keeps the topic's size close to the settings.
+  - Worst case ≈ 15 GB + one open segment per partition (~0.75 GB), well under the 64 GB Docker Desktop disk cap.
+  - Set per topic, not broker-wide, so they apply only to `raw` and show in `kafka-topics --describe`. Kafka's internal topics keep their defaults.
 
 ## Tests (predict first)
 
@@ -111,7 +128,7 @@ Client: **`kcat`** (`brew install kcat`), a small command-line Kafka client buil
 - [x] Choose a Kafka image that supports KRaft: `apache/kafka:4.4.0` (see [Design decisions](#design-decisions-to-settle)).
 - [x] Write `docker-compose.yml`: one KRaft broker, a named volume, listeners reachable from the host. (`CONTROLLER` 9093, `INTERNAL` `kafka:19092`, `EXTERNAL` `localhost:9092`.)
 - [ ] Optional: add a Kafka UI service.
-- [ ] Settle decisions #1 and #10 (above).
+- [x] Settle decisions #1 and #10 (above): 3 partitions, key `wiki:title`; 2 days / 5 GB per partition / 256 MB segments.
 - [ ] Create the `raw` topic with the chosen partitions and retention.
 - [x] Send and read a test message from the host (kcat, topic `test`).
 - [x] Run tests C–F and record the results. (C and E done; D and F skipped.)
