@@ -84,7 +84,7 @@ Follow-ups for later milestones:
 - [x] Read Wikimedia's User-Agent policy and confirm the `UA` string above meets it. Meets the `<client>/<version> (<contact>)` format; website contact is allowed. Added "bot" (recommended convention) → `wikistream-learning-bot/0.1`. Later: add the library part (e.g. `pywikibot/x`) in milestone 3.
 - [ ] Answer the homework questions below in your own words.
 - [x] Update the README's "Open items" with the resume results (new "Resume and history" section).
-- [ ] Optional: save a few dozen raw events as a test fixture (outside `data/`).
+- [x] Optional: save a few dozen raw events as a test fixture (outside `data/`). `tests/resources/recentchange_sample.sse`: 50 raw SSE events (2026-12-29, all `codfw`; 26 edit, 18 categorize, 4 log, 2 new; 11 bot) plus one `:ok` heartbeat.
 - [ ] Self-check against the goal, then set `CLAUDE.md` → **Current milestone: 2 — Infra**.
 
 ## Homework questions
