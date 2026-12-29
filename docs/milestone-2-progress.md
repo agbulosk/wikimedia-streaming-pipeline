@@ -132,19 +132,97 @@ Client: **`kcat`** (`brew install kcat`), a small command-line Kafka client buil
 - [x] Create the `raw` topic with the chosen partitions and retention. Created 2026-12-29 with `kafka-topics.sh --create --topic raw --partitions 3 --replication-factor 1 --config retention.ms=172800000 --config retention.bytes=5368709120 --config segment.bytes=268435456` (run via `docker exec kafka … --bootstrap-server kafka:19092`). `--describe` confirmed `PartitionCount: 3`, `ReplicationFactor: 1`, all three configs, and `Leader: 1` for partitions 0–2. A `down -v` deletes it; re-run the command afterwards.
 - [x] Send and read a test message from the host (kcat, topic `test`).
 - [x] Run tests C–F and record the results. (C and E done; D and F skipped.)
-- [ ] Document how to start and stop Kafka in the README.
-- [ ] Answer the homework questions.
+- [x] Bind the published port to `127.0.0.1` so other devices on the network can't reach the unauthenticated Kafka. (Recreate the container with `docker compose up -d` to apply; `docker compose ps` should show `127.0.0.1:9092->9092/tcp`.)
+- [x] Document how to start and stop Kafka in the README ([Running Kafka locally](../README.md#running-kafka-locally)).
+- [x] Answer the homework questions (answers folded under each question).
 - [ ] Self-check against the goal, then set `CLAUDE.md` → **Current milestone: 3 — Producer**.
 
 ## Homework questions
 
-Answer in your own words.
+Each answer is folded: try the question first, then click **Answer**. Answers draw on this milestone's tests (C and E) and decisions (#1 and #10).
 
-1. What does KRaft replace, and why is a single combined broker/controller fine for a laptop?
-2. Batch analogy: if a topic is like a table, what are a partition and an offset like?
-3. When a consumer reads a message, is it deleted? How is a Kafka topic different from a queue?
-4. What's the difference between `docker compose down` and `docker compose down -v` for your topic data?
-5. Why does a client on your host need a different address than a client inside the Docker network? *(Advertised listeners.)*
-6. Retention by time vs by size: which one actually bounds your disk? Why doesn't Kafka delete messages at exactly the retention time? *(Segments.)*
-7. With ~45 events/s on one laptop, how many partitions do you need? What does your choice of message key do to ordering? *(Decision #1.)*
-8. With replication factor 1, what do you lose if the broker's volume is deleted or corrupted? Is that acceptable for this project?
+**1. What does KRaft replace, and why is a single combined broker/controller fine for a laptop?**
+
+<details><summary>Answer</summary>
+
+- **It replaces ZooKeeper**, a separate system that older Kafka used to store cluster metadata (brokers, topics, partition leaders, configs) and to pick the controller. Kafka 4.0 removed ZooKeeper support entirely.
+- **With KRaft, Kafka stores that metadata itself**, in an internal log (`__cluster_metadata`, seen on the volume) that a group of **controllers** keeps in agreement using the Raft protocol. One system to run instead of two.
+- **One combined node is fine on a laptop:** a controller group of 1 can't survive a failure, but nothing here needs to. In production you run 3 dedicated controllers so a majority (2) survives losing one.
+
+</details>
+
+**2. Batch analogy: if a topic is like a table, what are a partition and an offset like?**
+
+<details><summary>Answer</summary>
+
+- **Topic** ≈ an append-only table (`raw`).
+- **Partition** ≈ one shard of that table. The shard is chosen by a **hash of the key**, not by date, so every row with the same key (`enwiki:Python`) always lands in the same shard, in order.
+- **Offset** ≈ a row number within one shard: 0, 1, 2… It only ever increases, is never reused, and only means something together with its partition. Test E read `test` partition 0 up to offset 2.
+
+</details>
+
+**3. When a consumer reads a message, is it deleted? How is a Kafka topic different from a queue?**
+
+<details><summary>Answer</summary>
+
+- **No.** Reading only moves the consumer group's **committed offset** (stored in `__consumer_offsets`, which appeared after the first console consumer ran). The message stays until **retention** removes it. In this milestone, `test` was read several times and the messages were still there each time.
+- **A classic queue** (e.g. SQS, RabbitMQ) removes a message once a consumer acknowledges it, and each message goes to one consumer.
+- **A Kafka topic is a log:** many consumer groups can read the same data independently, each at its own pace, and any of them can rewind to an earlier offset to re-read.
+
+</details>
+
+**4. What's the difference between `docker compose down` and `docker compose down -v` for your topic data?**
+
+<details><summary>Answer</summary>
+
+- **`down`** removes the containers and the network but keeps named volumes. Topics, messages and consumer offsets survive, and `up` reattaches the same volume. Test C confirmed this.
+- **`down -v`** also deletes the named volume (and the containers' anonymous volumes). Everything Kafka stored is gone, with no prompt, and the `raw` topic must be created again.
+
+</details>
+
+**5. Why does a client on your host need a different address than a client inside the Docker network?** *(Advertised listeners.)*
+
+<details><summary>Answer</summary>
+
+- A client connects in two steps: first to the **bootstrap** address it was given, then to the address Kafka **advertises** for the broker that leads each partition.
+- That advertised address must work **from where the client is**:
+  - `kafka` is a hostname that only exists on the compose network. The Mac can't resolve it.
+  - `localhost` means "this machine". On the Mac it reaches Kafka through the published port; inside a container it would mean the container itself.
+- So Kafka has two listeners: `INTERNAL` advertises `kafka:19092` for containers, and `EXTERNAL` advertises `localhost:9092` for the Mac. Test E showed "connection refused" with no published port, then sending and reading worked once `EXTERNAL` was added.
+
+</details>
+
+**6. Retention by time vs by size: which one actually bounds your disk? Why doesn't Kafka delete messages at exactly the retention time?** *(Segments.)*
+
+<details><summary>Answer</summary>
+
+- **Size bounds the disk.** `retention.bytes` caps each partition (5 GB × 3 = 15 GB for `raw`). Time (`retention.ms`) bounds **age**, but how much disk 2 days takes depends on the traffic: a burst could fill far more than expected within the window. Kafka applies whichever limit is hit first.
+- **Kafka deletes whole segment files, not single messages:**
+  - The **active** segment (the one being written) is never deleted.
+  - A closed segment is deleted only once its **newest** message is older than `retention.ms`, or when the partition is over `retention.bytes` by at least a whole segment.
+  - The check runs periodically (every 5 minutes by default), not continuously.
+- So data can live up to about retention + one segment's span + one check interval. That's why `raw` uses 256 MB segments instead of the 1 GB default.
+
+</details>
+
+**7. With ~45 events/s on one laptop, how many partitions do you need? What does your choice of message key do to ordering?** *(Decision #1.)*
+
+<details><summary>Answer</summary>
+
+- **For throughput, 1 is enough:** one partition handles thousands of messages per second. `raw` uses **3** so up to 3 consumers in a group can share the work and rebalancing can be observed in milestones 4–5. Partitions can be added later but never removed, and adding them remaps keys.
+- **The key decides the partition**, so all messages with the same key are in one partition, in the order sent. Key `wiki:title` gives **per-page ordering** and spreads evenly. With no key, messages spread out and have no ordering between them. There's never ordering **across** partitions.
+
+</details>
+
+**8. With replication factor 1, what do you lose if the broker's volume is deleted or corrupted? Is that acceptable for this project?**
+
+<details><summary>Answer</summary>
+
+- **You lose everything Kafka held:** all topics, every message not yet written to Parquet, and the consumer groups' committed offsets. The broker going down also means the topic is unavailable, with no other copy to take over.
+- **Acceptable here:**
+  - It's a learning setup on one laptop.
+  - Kafka is a **buffer**, not the system of record: the Parquet files in `./data/` are the durable output.
+  - Recent events can be re-fetched from Wikimedia's ~7-day history with `since=`.
+- In production you'd use replication factor 3 across brokers, with `min.insync.replicas=2` and `acks=all`, so losing one disk loses nothing (see [the comparison table](milestone-2-architecture.md#this-project-vs-an-industry-deployment)).
+
+</details>

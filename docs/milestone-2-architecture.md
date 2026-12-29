@@ -2,7 +2,7 @@
 
 How the Kafka part of the pipeline works on this project's setup (one Mac, Docker Desktop, Kafka in KRaft mode), and how it differs from an industry deployment. Diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub.
 
-These describe the *intended* design for milestone 2. Settings such as ports, paths and the image are placeholders until `docker-compose.yml` is written.
+These match `docker-compose.yml` as of 2026-12-29: `apache/kafka:4.4.0`, data on the named volume `kafka-data` at `/var/lib/kafka/data`, and three listeners (`CONTROLLER` 9093, `INTERNAL` `kafka:19092`, `EXTERNAL` `localhost:9092`, published on `127.0.0.1` only).
 
 ## Table of contents
 
@@ -35,12 +35,12 @@ flowchart LR
     end
 
     wm -->|"SSE"| prod
-    prod -->|"host listener<br/>e.g. localhost:9092"| kafka
-    cli <-->|"host listener"| kafka
-    kafka -->|"host listener"| cons
+    prod -->|"EXTERNAL listener<br/>localhost:9092"| kafka
+    cli <-->|"EXTERNAL listener"| kafka
+    kafka -->|"EXTERNAL listener"| cons
     cons --> data
-    ui -->|"internal listener<br/>container name + port"| kafka
-    kafka <-->|"mounted at Kafka's<br/>data folder"| vol
+    ui -->|"INTERNAL listener<br/>kafka:19092"| kafka
+    kafka <-->|"mounted at<br/>/var/lib/kafka/data"| vol
 ```
 
 - **On your Mac directly:** the producer, consumer and test client (run with `uv run`), and the Parquet output in `./data/`.
@@ -110,7 +110,7 @@ stateDiagram-v2
 
 ## Pitfalls to check
 
-- **Where does your image write data?** The volume must be mounted at the folder Kafka actually writes to. Some images default to a path under `/tmp`; if the volume is mounted somewhere else, Test C fails.
+- **Where does your image write data?** The volume must be mounted at the folder Kafka actually writes to. `apache/kafka` defaults to `/tmp/kraft-combined-logs`, a folder its non-root user can't use with a fresh volume. This project sets `KAFKA_LOG_DIRS=/var/lib/kafka/data`, which the image prepares, and mounts the volume there. Setting any `KAFKA_*` variable also drops the image's default config, so every required setting is in `docker-compose.yml`.
 - **Advertised listeners:** if a host client connects but then times out, Kafka is probably advertising an address that only works inside Docker.
 - **Docker Desktop disk limit:** volumes count toward it (Settings → Resources). At ~32–40 GB/week uncompressed, retention matters.
 - **Your Mac sleeps:** Docker Desktop's VM and the producer pause. On wake, the producer's SSE connection is gone and must resume with its token (milestone 1).

@@ -10,6 +10,12 @@ Real-time streaming pipeline: Wikimedia EventStreams → Kafka → Parquet, quer
   - [Volume and sizing](#volume-and-sizing)
   - [Resume and history](#resume-and-history)
   - [Open items](#open-items)
+- [Running Kafka locally](#running-kafka-locally)
+  - [Prerequisites](#prerequisites)
+  - [Start](#start)
+  - [Create the raw topic (first run only)](#create-the-raw-topic-first-run-only)
+  - [Check from the host](#check-from-the-host)
+  - [Stop and reset](#stop-and-reset)
 - [Resources](#resources)
 
 ## Source: Wikimedia EventStreams
@@ -114,6 +120,87 @@ curl -sN -H "User-Agent: <app>/<version> (<contact>)" \
 - [x] Second rate sample at a peak time. See [Volume and sizing](#volume-and-sizing).
 - [x] Choose the project's `User-Agent` string. See [Endpoint](#endpoint).
 - [x] Why is the token's timestamp 1 ms after the event, and can two events with the same millisecond cause a duplicate or a gap on resume? The +1 ms stops the last event being resent, but could skip another event in the same topic and millisecond (a gap). Inferred, not confirmed. Plan: at-least-once delivery, deduplicated on `meta.id`.
+
+## Running Kafka locally
+
+Kafka runs in Docker as a single node in KRaft mode (broker and controller in one process), using `apache/kafka:4.4.0`. Its data lives on the named volume `kafka-data`. The setup and the reasoning behind it are in [docs/milestone-2-architecture.md](docs/milestone-2-architecture.md).
+
+| Client runs… | Connect to |
+|---|---|
+| On your machine (producer, consumer, `kcat`) | `localhost:9092`, bound to `127.0.0.1` only |
+| In a container on the compose network (e.g. a Kafka UI) | `kafka:19092` |
+
+This is a learning setup: one broker, replication factor 1, no authentication or encryption. Don't expose it beyond your machine.
+
+### Prerequisites
+
+- Docker Desktop, running. A disk limit (Settings → Resources) of ~64 GB leaves room for the `raw` topic's retention.
+- Optional: [`kcat`](https://github.com/edenhill/kcat) to send and read messages from the host (`brew install kcat`).
+
+### Start
+
+From the repo root:
+
+```sh
+docker compose up -d                # start Kafka in the background
+docker compose ps                   # should show kafka as running, port 127.0.0.1:9092->9092/tcp
+docker compose logs -f kafka        # wait for "Kafka Server started", then Ctrl+C (Kafka keeps running)
+```
+
+Lines starting with `[error][cds]` at the top of the log are a disabled Java startup optimisation, not a Kafka error.
+
+### Create the raw topic (first run only)
+
+The topic is stored on the volume, so this is needed once, and again after `docker compose down -v`:
+
+```sh
+docker exec kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:19092 \
+  --create --topic raw \
+  --partitions 3 \
+  --replication-factor 1 \
+  --config retention.ms=172800000 \
+  --config retention.bytes=5368709120 \
+  --config segment.bytes=268435456
+
+docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --describe --topic raw
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| Partitions | 3 | Up to 3 consumers in a group can share the work |
+| Key (set by the producer) | `wiki:title` | Per-page ordering |
+| `retention.ms` | 2 days | Covers a weekend outage; longer gaps can be backfilled from Wikimedia's ~7-day history |
+| `retention.bytes` | 5 GB per partition (15 GB total) | Safety cap for bursts |
+| `segment.bytes` | 256 MB | Old data is deleted in smaller steps |
+
+Full reasoning: [decisions #1 and #10](docs/milestone-2-progress.md#design-decisions-to-settle).
+
+### Check from the host
+
+```sh
+kcat -b localhost:9092 -L -t raw                         # metadata: broker at localhost:9092, 3 partitions
+echo "hello" | kcat -b localhost:9092 -t test -P         # send one message to a scratch topic
+kcat -b localhost:9092 -t test -C -e                     # read it back, exit at the end
+```
+
+Sending to `test` creates that topic automatically with broker defaults. Use it only as a scratch topic, never `raw`, for test messages.
+
+### Stop and reset
+
+| Command | Containers | Topics, messages and consumer offsets |
+|---|---|---|
+| `docker compose stop` | Stopped, kept | Kept |
+| `docker compose start` | Started again | Kept |
+| `docker compose down` | Removed | **Kept** (on the named volume) |
+| `docker compose down -v` | Removed | **Deleted**, with no prompt. Re-create `raw` afterwards |
+
+Housekeeping:
+
+```sh
+docker system df -v          # disk use per image and volume
+docker volume prune          # remove unused anonymous volumes the image leaves behind; named volumes aren't touched (unless you add -a)
+```
 
 ## Resources
 
