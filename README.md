@@ -97,6 +97,8 @@ Tested 2026-12-28 and 2026-12-29.
 | Replay order | **Not in time order across datacenters.** A replay from 20:00 sent 781 `eqiad` events first, then `codfw` events. Each topic is in order on its own. |
 | Token timestamp | The token's `timestamp` for an event is 1 ms after that event's `meta.dt`. |
 
+Interactive explainer: **[Replay order explained](https://claude.ai/artifact/3vh3yRGUTSSjoT7Lq4sn4q)**. It simulates live versus replay, and shows why a replay isn't in event-time order across the two datacenters and what that does to an hourly file writer.
+
 Example: resume from a saved token, or replay from a point in time:
 
 ```sh
@@ -111,7 +113,7 @@ curl -sN -H "User-Agent: <app>/<version> (<contact>)" \
 - [x] Resume behaviour: reconnect with `Last-Event-ID` and with `?since=<ISO timestamp>`; find the history window limit. See [Resume and history](#resume-and-history).
 - [x] Second rate sample at a peak time. See [Volume and sizing](#volume-and-sizing).
 - [x] Choose the project's `User-Agent` string. See [Endpoint](#endpoint).
-- [ ] Why is the token's timestamp 1 ms after the event, and can two events with the same millisecond cause a duplicate or a gap on resume?
+- [x] Why is the token's timestamp 1 ms after the event, and can two events with the same millisecond cause a duplicate or a gap on resume? The +1 ms stops the last event being resent, but could skip another event in the same topic and millisecond (a gap). Inferred, not confirmed. Plan: at-least-once delivery, deduplicated on `meta.id`.
 
 ## Resources
 

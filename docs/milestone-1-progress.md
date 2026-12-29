@@ -50,16 +50,35 @@ curl -sN -H "User-Agent: $UA" "$URL?since=2026-12-28T20:00:00Z" | grep -m3 -o '"
 
 Dates 2–4 are measured back from 2026-12-29. If you resume on a later date, shift them again. Press `Ctrl + C` if a command seems stuck.
 
-**Open questions from these runs:**
+**Open questions from these runs (answered 2026-12-29):**
 
-- Run 1: at ~49 events/s, why are the first three events minutes apart instead of milliseconds? Hint: `since=` may not search on the same clock as `meta.dt`. Test it by printing more events, and `timestamp` next to `dt`.
-- Test A: the token holds the time of the *last event you saw*. Could resuming send that same event again? What does that mean for the consumer: at-most-once or at-least-once?
+**Q1. Run 1: at ~49 events/s, why are the first three events minutes apart instead of milliseconds?**
+
+Evidence: `timestamp`, `meta.dt` and the token's timestamp all agreed (within 1 ms), so there was no clock mismatch. The first 10 replayed events were all from `eqiad`, about one per minute. Counting the first 2,000 with `uniq -c` showed two blocks: 781 `eqiad`, then 1,219 `codfw`.
+
+Answer:
+1. The replay sent the quiet `eqiad` topic's backlog first, as one block, and `eqiad` only produces about one event a minute. The busy `codfw` events from 20:00 came after all 781 `eqiad` events.
+2. Within one topic, events arrive in time order; across the two topics there is no ordering, and a replay can deliver one topic's whole backlog before the other's. (Batch equivalent: `UNION ALL` of two sorted queries with no `ORDER BY` across them.)
+3. For the pipeline: I can't assume events arrive in event-time order, especially after a replay. A consumer that closes an hour's file once it sees a later `meta.dt` will get late events for files it already closed. Feeds homework Q6 and design decision 4.
+
+Visual explainer: [Replay order explained](https://claude.ai/artifact/3vh3yRGUTSSjoT7Lq4sn4q) (public; also linked from the README).
+
+**Q2. Test A: could resuming send the last event you saw again? At-most-once or at-least-once?**
+
+Evidence: the token's timestamp is always the event's `meta.dt` + 1 ms. The docs say the server starts at the first event at or after the given timestamp.
+
+Answer: the +1 ms means the last event (A) isn't resent. But another event in the same topic with the *same* millisecond (B) would be skipped. A gap can't be fixed later; a duplicate can (dedupe on `meta.id`). So I prefer **at-least-once** delivery plus dedup downstream over at-most-once. Inferred from observation, not confirmed in the server's code.
+
+Follow-ups for later milestones:
+- Milestone 3: the producer builds the `Last-Event-ID` header itself. How could it get "exact time" behaviour from the server's +1 ms token?
+- Dedup on `meta.id` is needed anyway: a crash between receiving an event and saving the token also replays events (homework Q11, design decision 6).
+- The risk is small (same topic, same millisecond, disconnect exactly between them) but it's a silent loss.
 
 ## Remaining to finish milestone 1
 
 - [x] Test A: steps 5 and 6.
 - [x] Test B: the four `since=` runs (limit ≈ 7 days).
-- [ ] Answer the two open questions under Test B.
+- [x] Answer the two open questions under Test B.
 - [x] Compare the limit you find with the [EventStreams docs](https://wikitech.wikimedia.org/wiki/Event_Platform/EventStreams_HTTP_Service). Docs: "likely between 7 and 31 days", no guarantee; silent start at oldest event is measured, not documented.
 - [x] Second rate sample at a busier time (e.g. a weekday, European/US daytime) using the reproduce command in the README. Tue 2026-12-29 ~16:00 UTC (holiday week): 2469 events / 60 s ≈ **41/s**, avg 1307 B/event, ≈ 32 GB/week.
 - [x] Read Wikimedia's User-Agent policy and confirm the `UA` string above meets it. Meets the `<client>/<version> (<contact>)` format; website contact is allowed. Added "bot" (recommended convention) → `wikistream-learning-bot/0.1`. Later: add the library part (e.g. `pywikibot/x`) in milestone 3.
