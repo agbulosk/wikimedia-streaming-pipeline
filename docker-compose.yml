@@ -1,5 +1,6 @@
 # Single-node Kafka for local learning: KRaft mode, broker and controller in one process.
 # Clients on the Mac connect to localhost:9092; containers on the compose network use kafka:19092.
+# Optional web UI (kafka-ui) at http://localhost:8080.
 # See docs/milestone-2-progress.md and docs/milestone-2-architecture.md.
 services:
   kafka:
@@ -39,6 +40,20 @@ services:
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
       - kafka-data:/var/lib/kafka/data
+
+  # Web UI for browsing topics, messages and consumer groups: http://localhost:8080
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.1
+    container_name: kafka-ui
+    depends_on:
+      - kafka
+    ports:
+      # Bound to 127.0.0.1, like Kafka's port: the UI has no login.
+      - "127.0.0.1:8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      # The UI is a container on the compose network, so it uses the INTERNAL listener.
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
 
 volumes:
   kafka-data:

@@ -2,7 +2,7 @@
 
 **Goal (from [PLAN.md](PLAN.md)):** `docker-compose.yml` runs Kafka in KRaft mode with a volume; I can create a topic and send/read a test message from my host.
 
-**Status:** in progress (started 2026-12-29).
+**Status:** complete (2026-12-29). Next: [milestone 3 — Producer](milestone-3-progress.md).
 
 **Last updated:** 2026-12-29
 
@@ -14,6 +14,7 @@
 - [Tests (predict first)](#tests-predict-first)
 - [Checklist](#checklist)
 - [Homework questions](#homework-questions)
+- [Self-check](#self-check)
 
 ## Inputs from milestone 1
 
@@ -127,7 +128,7 @@ Client: **`kcat`** (`brew install kcat`), a small command-line Kafka client buil
 
 - [x] Choose a Kafka image that supports KRaft: `apache/kafka:4.4.0` (see [Design decisions](#design-decisions-to-settle)).
 - [x] Write `docker-compose.yml`: one KRaft broker, a named volume, listeners reachable from the host. (`CONTROLLER` 9093, `INTERNAL` `kafka:19092`, `EXTERNAL` `localhost:9092`.)
-- [ ] Optional: add a Kafka UI service.
+- [x] Optional: add a Kafka UI service. `kafbat/kafka-ui:v1.5.1` (maintained continuation of provectus kafka-ui; newest stable release, 2026-11-20, `arm64` build), at http://localhost:8080, bound to `127.0.0.1` (no login). It reaches Kafka through the `INTERNAL` listener `kafka:19092`. `docker compose ps` (2026-12-29): `kafka` on `127.0.0.1:9092->9092/tcp`, `kafka-ui` on `127.0.0.1:8080->8080/tcp`, both up.
 - [x] Settle decisions #1 and #10 (above): 3 partitions, key `wiki:title`; 2 days / 5 GB per partition / 256 MB segments.
 - [x] Create the `raw` topic with the chosen partitions and retention. Created 2026-12-29 with `kafka-topics.sh --create --topic raw --partitions 3 --replication-factor 1 --config retention.ms=172800000 --config retention.bytes=5368709120 --config segment.bytes=268435456` (run via `docker exec kafka … --bootstrap-server kafka:19092`). `--describe` confirmed `PartitionCount: 3`, `ReplicationFactor: 1`, all three configs, and `Leader: 1` for partitions 0–2. A `down -v` deletes it; re-run the command afterwards.
 - [x] Send and read a test message from the host (kcat, topic `test`).
@@ -135,7 +136,7 @@ Client: **`kcat`** (`brew install kcat`), a small command-line Kafka client buil
 - [x] Bind the published port to `127.0.0.1` so other devices on the network can't reach the unauthenticated Kafka. (Recreate the container with `docker compose up -d` to apply; `docker compose ps` should show `127.0.0.1:9092->9092/tcp`.)
 - [x] Document how to start and stop Kafka in the README ([Running Kafka locally](../README.md#running-kafka-locally)).
 - [x] Answer the homework questions (answers folded under each question).
-- [ ] Self-check against the goal, then set `CLAUDE.md` → **Current milestone: 3 — Producer**.
+- [x] Self-check against the goal (see [Self-check](#self-check)), then set `CLAUDE.md` → **Current milestone: 3 — Producer**.
 
 ## Homework questions
 
@@ -226,3 +227,11 @@ Each answer is folded: try the question first, then click **Answer**. Answers dr
 - In production you'd use replication factor 3 across brokers, with `min.insync.replicas=2` and `acks=all`, so losing one disk loses nothing (see [the comparison table](milestone-2-architecture.md#this-project-vs-an-industry-deployment)).
 
 </details>
+
+## Self-check
+
+Goal: `docker-compose.yml` runs Kafka in KRaft mode with a volume; I can create a topic and send/read a test message from my host.
+
+- **KRaft with a volume:** `apache/kafka:4.4.0` runs one combined broker and controller. Its data folder `/var/lib/kafka/data` is on the named volume `kafka-data`, so topics and messages survive `docker compose down` → `up` (Test C). `down -v` deletes them.
+- **Reaching it:** three listeners. `CONTROLLER` (9093) is Kafka's own traffic; `INTERNAL` (`kafka:19092`) is for containers like the UI; `EXTERNAL` (`localhost:9092`, published on `127.0.0.1` only) is for programs on the Mac. A client connects to the bootstrap address, then to whatever Kafka advertises, so each listener advertises an address that works from where its clients are (Test E).
+- **Topic, send and read:** `raw` was created with 3 partitions (key `wiki:title` for per-page order), 2-day / 5 GB-per-partition retention and 256 MB segments. From the Mac, `kcat` sent to and read from `test`. Reading doesn't delete: consumers track offsets in `__consumer_offsets`, and retention deletes whole segments.

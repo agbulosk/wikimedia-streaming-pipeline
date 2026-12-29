@@ -128,7 +128,8 @@ Kafka runs in Docker as a single node in KRaft mode (broker and controller in on
 | Client runs… | Connect to |
 |---|---|
 | On your machine (producer, consumer, `kcat`) | `localhost:9092`, bound to `127.0.0.1` only |
-| In a container on the compose network (e.g. a Kafka UI) | `kafka:19092` |
+| In a container on the compose network (e.g. the Kafka UI) | `kafka:19092` |
+| Your browser, for the Kafka UI | http://localhost:8080, bound to `127.0.0.1` only |
 
 This is a learning setup: one broker, replication factor 1, no authentication or encryption. Don't expose it beyond your machine.
 
@@ -142,12 +143,14 @@ This is a learning setup: one broker, replication factor 1, no authentication or
 From the repo root:
 
 ```sh
-docker compose up -d                # start Kafka in the background
-docker compose ps                   # should show kafka as running, port 127.0.0.1:9092->9092/tcp
+docker compose up -d                # start Kafka and the Kafka UI in the background
+docker compose ps                   # kafka on 127.0.0.1:9092->9092/tcp, kafka-ui on 127.0.0.1:8080->8080/tcp
 docker compose logs -f kafka        # wait for "Kafka Server started", then Ctrl+C (Kafka keeps running)
 ```
 
 Lines starting with `[error][cds]` at the top of the log are a disabled Java startup optimisation, not a Kafka error.
+
+Open http://localhost:8080 for the Kafka UI (`kafbat/kafka-ui`): topics, messages, and consumer groups with their lag.
 
 ### Create the raw topic (first run only)
 

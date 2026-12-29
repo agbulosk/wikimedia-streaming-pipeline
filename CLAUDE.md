@@ -6,7 +6,7 @@ See `docs/PLAN.md` for the architecture, milestones, and open design decisions.
 
 I'm a data engineer with batch pipeline experience, learning streaming for the first time.
 
-**Current milestone:** 2 — Infra (docs/PLAN.md) (keep suggestions scoped to it; remind me to update this when it's done).
+**Current milestone:** 3 — Producer (docs/PLAN.md) (keep suggestions scoped to it; remind me to update this when it's done).
 
 # How to work with me
 
