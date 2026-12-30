@@ -9,6 +9,7 @@ Every design and architecture decision in this project, with **why** it was made
 ## Table of contents
 
 - [Summary](#summary)
+- [Architecture: Kafka, run in Docker](#architecture-kafka-run-in-docker)
 - [Milestone 1: the source](#milestone-1-the-source)
 - [Milestone 2: Kafka infrastructure](#milestone-2-kafka-infrastructure)
 - [Milestone 3: producer](#milestone-3-producer)
@@ -18,6 +19,7 @@ Every design and architecture decision in this project, with **why** it was made
 
 | Decision | Choice | Status | Milestone |
 |---|---|---|---|
+| [Architecture: Kafka, run in Docker](#architecture-kafka-run-in-docker) | Kafka as the buffer between producer and consumer; Kafka runs in Docker, the Python programs on the host | Decided | Plan |
 | [Delivery semantics (#7)](#delivery-semantics-7) | At-least-once, dedup on `meta.id` | Decided | M1 |
 | [Event time for partitioning (#4)](#event-time-and-disk-partitioning-4) | `timestamp`, by UTC date | Leaning | M1 |
 | [Filtering (#2)](#filtering-2) | Send everything raw; filter in the consumer | Leaning | M1 |
@@ -34,6 +36,26 @@ Every design and architecture decision in this project, with **why** it was made
 | [Message format](#message-format) | Raw value, key `wiki:title` (null if no title), token header, bad events → `raw-dlq` | Decided | M3 |
 | [`raw-dlq` topic](#raw-dlq-topic) | 3 partitions, 7 days / 5 GB per partition / 256 MB segments | Decided | M3 |
 | Reliability settings, resume token, auto topic creation | — | [Open](#still-open) | M3 |
+
+## Architecture: Kafka, run in Docker
+
+Set in [PLAN.md](PLAN.md) before milestone 1; reasoning written down 2026-12-30.
+
+- **Decision:** a Kafka topic sits between the producer (reads Wikimedia) and the consumer (writes Parquet). Kafka runs in Docker; the producer and consumer run on the host with `uv run`.
+- **Why Kafka:**
+  - At ~50 events/s, one script writing Parquet directly would work. Kafka is here because the goal is learning streaming, and it solves the core streaming problems:
+  - **Decoupling:** reading and writing can each fail, restart or run at their own speed. Without Kafka, a slow or crashed writer stops reading, and Wikimedia's ~7-day history is the only buffer.
+  - **Replay:** after a bug, re-read `raw` from an older offset instead of re-fetching from Wikimedia.
+  - **Several readers:** another consumer group (alerts, dashboards) can read the same data independently.
+  - **Separate positions:** the producer tracks its resume token, the consumer its offsets.
+  - The industry standard: its concepts carry over to Redpanda, Kinesis and Pub/Sub.
+- **Why Docker:** runs Kafka without installing Java on the Mac; the pinned image is the same for anyone who clones the repo (milestone 6); `down -v` resets it in seconds; production also runs Kafka in containers. The Python programs stay on the host so they're easy to debug.
+- **Rejected:**
+  - No broker, one script: simplest, but nothing to learn about decoupling or replay, and fragile.
+  - A queue (RabbitMQ, SQS): deletes messages once read, so no replay.
+  - Kinesis, Pub/Sub, managed Kafka: cost money and need the internet and credentials.
+  - `brew install kafka`: a Java install to manage, harder to reset.
+- **Limit:** more moving parts than this data volume needs. That's the price of learning the patterns.
 
 ## Milestone 1: the source
 

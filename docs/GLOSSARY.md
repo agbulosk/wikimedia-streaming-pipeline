@@ -184,6 +184,8 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Kafka UI** | Web UI for browsing topics and messages (`kafbat/kafka-ui`, http://localhost:8080). (M2) | |
 | **Kafka Connect** | Kafka's framework for moving data in and out with configurable connectors instead of custom code. Tracks positions for you. (M3) | Off-the-shelf ELT connectors |
 | **Kafka Streams** / **Flink** | JVM frameworks for processing data between topics. (M3) | |
+| **Redpanda** | A Kafka-compatible broker (no JVM); Kafka clients work with it unchanged. (M3) | |
+| **Amazon Kinesis** / **Google Pub/Sub** | Managed cloud streaming services with ideas similar to Kafka's (Kinesis: shards and sequence numbers). (M3) | |
 | **Schema registry** | A service storing message schemas (Avro, Protobuf) and enforcing compatibility. Production; not used here. (M2) | |
 | **MirrorMaker 2** | Copies topics between clusters for disaster recovery. (M2) | |
 
