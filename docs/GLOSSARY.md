@@ -53,6 +53,8 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Contiguous acked prefix** | The latest event for which every earlier event is also confirmed. The safe point to save the token when acks arrive out of order. (M3) | |
 | **Graceful shutdown** | On Ctrl+C, finishing in-flight work (flush, save position) before exiting. (M1, decision #8) | |
 | **Dead-letter queue** (DLQ) | A separate place (e.g. a topic) for events that fail validation, so they don't stop the pipeline and aren't silently dropped. (M1, decision #9) | Rejects / error table |
+| **Poison pill** | An event that crashes the program every time it's processed. If the program crashes on it and resumes from before it, it crashes again, forever. (M3) | A bad row that fails every rerun |
+| **Backfill from a DLQ** | After fixing the code, replaying the stored bad events through it, instead of re-fetching them from the source. (M3) | Reprocessing a rejects table |
 | **Failure mode** | A specific way things go wrong (crash, restart, disconnect, duplicate, loss). (M1) | |
 
 ## The source: Wikimedia EventStreams and SSE
@@ -82,7 +84,8 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **`revision.old` → `revision.new`** | The page's previous and new version IDs for an edit. (M3) | |
 | **`$schema`** | The event's schema name and version. (M1) | |
 | **User-Agent** | The header identifying your client to Wikimedia, required by its policy: `<client>/<version> (<contact>)`. (M1) | |
-| **`requests-sse`** | Small SSE client library. This project's source client: it gives the `id:` on every message. (M3) | |
+| **`requests-sse`** | Small SSE client library. This project's source client: it gives the `id:` on every message. Version 0.5.3 drops comment lines (heartbeats) and reconnects on its own, forever. (M3) | |
+| **`MessageEvent`** | What `requests-sse` gives your loop for each SSE message: `type`, `data` (text), `last_event_id` (the resume token). (M3) | |
 | **Pywikibot** | Wikimedia's Python bot framework, with its own EventStreams client. Considered, not chosen. (M3) | |
 | **Fixture** | Recorded real events (`tests/resources/recentchange_sample.sse`) used in unit tests instead of the live network. (M1) | Test data file |
 
@@ -102,10 +105,13 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Offset** | A message's position in one partition: 0, 1, 2… Never reused. (M2) | Row number within a shard |
 | **Message** (record) | One entry in a topic: a **key**, a **value**, **headers**, and a timestamp. (M2) | A row |
 | **Key** | Bytes that decide the partition (by hash). Same key → same partition → in order. Here: `wiki:title`. (M2) | Distribution / shard key |
+| **Null key** | A message with no key. The producer picks a partition itself, so there's no ordering with other messages. Used here for events with no `title`. (M3) | |
 | **Value** | The message body. Here: the event JSON. (M2) | The row's data |
 | **Headers** | Optional key/value metadata on a message, separate from the value: e.g. the resume token or arrival time. (M3) | Audit columns |
 | **Leader** | The broker responsible for a partition; clients read and write through it. (M2) | |
 | **Replication factor** | How many copies of each partition exist on different brokers. Here: 1 (no failover). (M2) | |
+| **Replicas** / **ISR** (in-sync replicas) | In `--describe`: the brokers holding a copy of a partition, and those fully caught up with the leader. Here both are just broker `1`. (M3) | |
+| **ELR** (eligible leader replicas) | Kafka 4.x: replicas that dropped out of the ISR but are still safe to become leader. Empty with one broker. (M3) | |
 | **`min.insync.replicas`** | With `acks=all`, how many copies must have a message before it's acked. Production: 2 of 3. (M2) | |
 | **Auto topic creation** | Kafka creating a topic the first time a client uses its name. Risk: a typo silently creates a new topic. (M2) | |
 | **Hot partition** / **skew** | One partition getting far more traffic than the others, e.g. if the key were `wiki` alone. (M2) | Data skew |
@@ -120,6 +126,7 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Log segment** | One file holding a chunk of a partition. Retention deletes whole segments, never single messages. (M2) | |
 | **Active segment** | The segment currently being written; never deleted. (M2) | |
 | **`segment.bytes`** | Size at which a segment closes and a new one starts (here 256 MB). (M2) | |
+| **`segment.ms`** | Maximum age of the active segment before Kafka starts a new one (default 7 days). On a quiet topic this, not `segment.bytes`, decides when old data can be deleted. (M3) | |
 | **`__consumer_offsets`** | Kafka's internal topic storing consumer groups' committed offsets. (M2) | |
 | **`__cluster_metadata`** | KRaft's internal metadata log. (M2) | |
 | **Tiered storage** | Moving older segments to object storage (e.g. S3) for long retention. Production only. (M2) | |

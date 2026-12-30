@@ -71,10 +71,43 @@ Write the decision and the reasoning before writing the code for it.
 - My decision:
 - Reasoning:
 
-**Message format:** what goes in the key, value and headers? What about events without a `title`?
+**Message format:** what goes in the key, value and headers? What about events without a `title`? *(Decided 2026-12-30.)*
 
 - My decision:
+  - **Which SSE events:** only `MessageEvent`s from `requests-sse` with `type == "message"`. Heartbeats (`:ok`) never reach the loop: the library drops comment lines.
+  - **Key:** `wiki:title`, UTF-8. **No `title`:** no key (null; Kafka picks the partition), plus a `WARNING` log.
+  - **Value:** the `data:` text **as received** (`event.data` encoded to UTF-8), not re-serialized. The producer parses it only to build the key.
+  - **Headers:** the resume token (the message's SSE `id:`, from `event.last_event_id`).
+  - **Malformed events** (invalid JSON, or no `wiki`, so no key can be built): **never stop the producer.** Send the original data to a dead-letter topic **`raw-dlq`**, with headers for the error and the resume token. Log a short `WARNING` per bad event, a count every few minutes, and a summary on graceful shutdown.
 - Reasoning:
+  - **Raw value:** `raw` is the landing zone. Keeping the source text unchanged means a later bug can be fixed by reprocessing from Kafka; a re-serializing producer bug would change stored data for good.
+  - **Null key for no `title`:** a page-less event has no page to keep in order, so nothing is gained by a fallback key, and nothing is lost by sending it.
+  - **Token header:** the newest message then carries the restart position, which keeps "store the token in Kafka" open for the resume token decision.
+  - **Not chosen as headers yet:** arrival time and producer version. Can be added later without breaking consumers.
+  - **Dead-letter topic instead of "collect and log at the end":** a streaming producer has no end, and a crash would lose an in-memory list. Storing each bad event as it happens keeps it for inspection, and backfilling means replaying `raw-dlq` through the fixed code, without depending on Wikimedia's ~7-day history.
+  - **Rejected for bad events:** crash (a "poison pill": the token replays the same event and it crashes again); log and skip (a silent loss); `raw` with an error header (every consumer would have to filter); a local file (outside Kafka, can't be replayed with Kafka tools, and a crash can leave a partial line).
+  - **Follow-ups:**
+    - A bad event counts as handled once its `raw-dlq` write is acked, so the resume token may move past it (resume token decision).
+    - Create `raw-dlq` (partitions and retention: see the `raw-dlq` topic decision below).
+    - `requests-sse` reconnects forever with doubling waits and hides heartbeats. Look at this in test J and in the reliability settings.
+
+**`raw-dlq` topic:** how many partitions, and what retention? *(Decided 2026-12-30.)*
+
+- My decision: **3 partitions**, replication factor 1, null keys. Topic-level settings:
+
+  | Setting | Value |
+  |---|---|
+  | `retention.ms` | `604800000` (7 days) |
+  | `retention.bytes` | `5368709120` (5 GB **per partition** → 15 GB max for 3 partitions) |
+  | `segment.bytes` | `268435456` (256 MB) |
+
+- Reasoning:
+  - Same partitions, size cap and segment size as `raw`, so the two topics are configured the same way.
+  - 7 days matches Wikimedia's history window.
+  - The size cap is the safety net if a bug or schema change sends every event (~5 GB/day) to the DLQ.
+- Limits:
+  - No margin past Wikimedia's ~7 days. A bad event noticed after a week may be gone from both. In practice it usually lasts longer, because a nearly empty topic's active segment only rolls after `segment.ms` (default 7 days), but that isn't guaranteed.
+  - Worst-case Kafka disk with both topics flooded ≈ 31.5 GB, under the 64 GB Docker Desktop limit.
 
 **Producer reliability settings:** `acks`, idempotence, retries, compression. *(Part of decision #7.)*
 
@@ -117,6 +150,7 @@ Write the decision and the reasoning before writing the code for it.
 
 - [ ] Settle the design decisions above.
 - [x] Add the runtime dependencies (`requests-sse`, a Kafka client), after confirming them. `requests-sse` 0.5.3, `confluent-kafka` 2.16.2 (2026-12-30).
+- [x] Create the `raw-dlq` topic: 3 partitions, 7 days, 5 GB per partition, 256 MB segments (decided above). Created 2026-12-30 with `kafka-topics.sh --create --topic raw-dlq --partitions 3 --replication-factor 1 --config retention.ms=604800000 --config retention.bytes=5368709120 --config segment.bytes=268435456` (via `docker exec kafka … --bootstrap-server kafka:19092`). `--describe` confirmed `PartitionCount: 3`, `ReplicationFactor: 1`, all three configs, and `Leader: 1` for partitions 0–2. A `down -v` deletes it; re-run the command afterwards.
 - [ ] Connect to EventStreams with `requests-sse`, sending the project's User-Agent.
 - [ ] Write the producer in `src/wikistream/`: `logging` aliased as `log`, type hints, small functions, every exception path handled.
 - [ ] Unit tests using the recorded fixture (no network): key building, message serialization, token handling.

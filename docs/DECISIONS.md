@@ -31,7 +31,9 @@ Every design and architecture decision in this project, with **why** it was made
 | [Docker as a dependency](#docker-is-a-system-prerequisite) | System prerequisite in the README, not a uv dependency | Decided | M3 |
 | [Source client (#11)](#source-client-11) | `requests-sse` | Decided | M3 |
 | [Kafka client library](#kafka-client-library) | `confluent-kafka` | Decided | M3 |
-| Message format, reliability settings, resume token, auto topic creation | — | [Open](#still-open) | M3 |
+| [Message format](#message-format) | Raw value, key `wiki:title` (null if no title), token header, bad events → `raw-dlq` | Decided | M3 |
+| [`raw-dlq` topic](#raw-dlq-topic) | 3 partitions, 7 days / 5 GB per partition / 256 MB segments | Decided | M3 |
+| Reliability settings, resume token, auto topic creation | — | [Open](#still-open) | M3 |
 
 ## Milestone 1: the source
 
@@ -150,11 +152,39 @@ Details: [milestone-3-progress.md](milestone-3-progress.md).
   - Config keys are plain strings: a typo fails at runtime, not in `ty`, and unit tests won't catch it (tests G–J will).
   - You can't step into its internals in a debugger.
 
+### Message format
+
+- **Decision (2026-12-30):**
+  - **Which SSE events:** only `type == "message"` events. `requests-sse` drops heartbeat comments before your loop sees them.
+  - **Key:** `wiki:title`, UTF-8. No `title` → **null key** and a `WARNING`.
+  - **Value:** the `data:` text **as received**, not re-serialized. Parsed only to build the key.
+  - **Headers:** the resume token (SSE `id:`).
+  - **Malformed events** (invalid JSON or no `wiki`): the producer keeps going and sends the original to dead-letter topic **`raw-dlq`**, with error and token headers. A `WARNING` per event, a periodic count, and a summary on graceful shutdown.
+- **Why:**
+  - `raw` is the landing zone: unchanged source text means a later bug is fixed by reprocessing from Kafka. A re-serializing producer could corrupt stored data for good.
+  - A page-less event has no page to keep in order, so a null key loses nothing.
+  - The token header lets the newest message carry the restart position (an option for the resume token decision).
+  - Bad events must be **stored as they happen**, not collected for the end: a streaming producer has no end, and a crash loses memory. With the originals in `raw-dlq`, backfilling is replaying them through the fixed code, independent of Wikimedia's ~7-day history. (Batch equivalent: a rejects table, reprocessed after the fix.)
+- **Rejected:**
+  - Value: re-serialized JSON; an envelope wrapping the event (consumers must unwrap).
+  - No title: a fallback key `wiki:` (more logic, no real gain); dropping it.
+  - Bad events: crash (poison pill loop); log and skip (silent loss); `raw` with an error header (every consumer must filter); a local file (not replayable with Kafka tools, partial lines on crash).
+  - Headers not added yet: arrival time, producer version. They can be added later without breaking consumers.
+- **Limits and follow-ups:** `raw-dlq` is configured in the [next decision](#raw-dlq-topic). A bad event counts as handled once its DLQ write is acked, so the token may move past it. `requests-sse` 0.5.3 reconnects forever with doubling waits and hides heartbeats (check in test J and the reliability settings).
+
+### `raw-dlq` topic
+
+- **Decision (2026-12-30):** 3 partitions, replication factor 1, null keys; `retention.ms` 7 days, `retention.bytes` 5 GB **per partition** (15 GB max), `segment.bytes` 256 MB.
+- **Why:** configured the same way as `raw` (same partitions, size cap and segments); 7 days matches Wikimedia's history window; the size cap protects the disk if a bug or schema change floods the DLQ with every event (~5 GB/day).
+- **Rejected:** 1 partition (would also have fit: tiny volume, no ordering needed); 14 or 30 days (more time to fix); a 1–2 GB cap (smaller footprint, but a flood fills it in hours).
+- **Limits:**
+  - No guaranteed margin past Wikimedia's ~7 days: a bad event noticed after a week may be gone from both. A nearly empty topic's active segment only rolls after `segment.ms` (default 7 days), so events usually last 7–14 days, but that isn't guaranteed.
+  - Worst case with both topics flooded ≈ 31.5 GB of Kafka disk, under the 64 GB Docker Desktop limit.
+
 ## Still open
 
 Milestone 3, in the order they build on each other. Options discussed so far are noted; the decision goes here once settled.
 
-- **Message format:** key encoding and events with no `title` (no key / fallback key / dead-letter); value as received vs re-serialized; headers (resume token, arrival time, producer version); which SSE events become messages.
 - **Producer reliability settings:** `acks`, idempotence, retries, compression.
 - **Resume token:** where it's stored (a file written atomically, or in message headers), when (after the ack), how often, and how to handle out-of-order acks: periodic `flush()` checkpoint (simplest) vs tracking the contiguous acked prefix.
 - **Auto topic creation:** turn it off in `docker-compose.yml` before the producer runs?
