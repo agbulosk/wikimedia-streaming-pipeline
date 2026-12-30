@@ -1,10 +1,10 @@
 # Milestone 3 — Producer: progress notes
 
-**Goal (from [PLAN.md](PLAN.md)):** Pywikibot events land in the Kafka topic (verified in the UI).
+**Goal (from [PLAN.md](PLAN.md)):** EventStreams events, read with `requests-sse`, land in the Kafka topic (verified in the UI).
 
 **Status:** in progress (started 2026-12-29).
 
-**Last updated:** 2026-12-29
+**Last updated:** 2026-12-30
 
 ## Table of contents
 
@@ -22,7 +22,7 @@ From [milestone-1-progress.md](milestone-1-progress.md) (the source):
 - Stream: `https://stream.wikimedia.org/v2/stream/recentchange`, ~40–50 events/s, ~1.3 KB/event, bursts from bot activity.
 - Each SSE message's `id:` line is the resume token: one entry per datacenter topic, sent back as `Last-Event-ID`. History is ~7 days; asking for more gives no error.
 - The token is the last event's time + 1 ms, so prefer at-least-once and dedupe on `meta.id` downstream. Replays aren't in time order across the two datacenters.
-- User-Agent: `wikistream-learning-bot/0.1 (https://github.com/agbulosk/wikimedia-streaming-pipeline)`. Add the library part (e.g. `pywikibot/<version>`) in this milestone.
+- User-Agent: `wikistream-learning-bot/0.1 (https://github.com/agbulosk/wikimedia-streaming-pipeline)`. Add the library part (`requests-sse/<version>`) in this milestone.
 - Recorded fixture for unit tests: `tests/resources/recentchange_sample.sse` (50 raw events).
 - Homework answer 11: save the token **after** Kafka acknowledges the event.
 
@@ -44,16 +44,22 @@ From [milestone-2-progress.md](milestone-2-progress.md) (Kafka):
 | Backpressure: the producer's buffer filling up | What happens when Kafka is slow or down but Wikimedia keeps sending |
 | Resume token persistence | Restarting without gaps (milestone 1) |
 | Graceful shutdown | Ctrl+C must not lose events still in the buffer (decision #8) |
-| Pywikibot's EventStreams client | What it gives your code for each event, and whether the `id:` token is available |
+| SSE client (`requests-sse`) | Reading the `id:` on each message; its in-process reconnect (`Last-Event-ID`) vs a restart after a crash, which only your saved token covers |
 
 ## Design decisions to settle
 
 Write the decision and the reasoning before writing the code for it.
 
-**#11 Pywikibot setup:** what config does it need just for EventStreams, and how do I keep that clean in the package?
+**#11 Source client:** Pywikibot or `requests-sse`? *(Decided 2026-12-30.)*
 
-- My decision:
+- My decision: `requests-sse`, in place of Pywikibot.
 - Reasoning:
+  - There are two recovery problems. An **in-process reconnect** (the connection drops, the process keeps running) is handled by both libraries. A **restart after a crash** (the last `id:` was only in memory) is handled by neither: the producer must save the token itself, after Kafka acknowledges the event.
+  - That second problem is the skill that transfers (Kafka offsets, CDC log positions, Kinesis sequence numbers). It needs the SSE `id:` on every message, and `requests-sse` gives it directly.
+  - Pywikibot's `EventStreams` iterator appears to give only each event's parsed JSON, without the `id:`. That would leave a coarser `since=<timestamp>` resume (not checked yet: see `pywikibot/comms/eventstreams.py`).
+  - Pywikibot also brings site and family config that has nothing to do with streaming.
+  - Not raw `requests` either: parsing SSE lines is plumbing, not streaming.
+  - Start with `requests-sse`'s automatic retries off or limited, so a disconnect is visible and handled in our own code.
 
 **Kafka client library:** which Python Kafka client? (A runtime dependency: confirm before adding.)
 
@@ -110,8 +116,8 @@ Write the decision and the reasoning before writing the code for it.
 ## Checklist
 
 - [ ] Settle the design decisions above.
-- [ ] Add the runtime dependencies (Pywikibot, a Kafka client), after confirming them.
-- [ ] Configure Pywikibot for EventStreams with the project's User-Agent.
+- [x] Add the runtime dependencies (`requests-sse`, a Kafka client), after confirming them. `requests-sse` 0.5.3, `confluent-kafka` 2.16.2 (2026-12-30).
+- [ ] Connect to EventStreams with `requests-sse`, sending the project's User-Agent.
 - [ ] Write the producer in `src/wikistream/`: `logging` aliased as `log`, type hints, small functions, every exception path handled.
 - [ ] Unit tests using the recorded fixture (no network): key building, message serialization, token handling.
 - [ ] Run it against the live stream; see events in `raw` in the Kafka UI.

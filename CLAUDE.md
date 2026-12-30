@@ -1,6 +1,6 @@
 # Project context
 
-This is a **learning project**: a real-time streaming pipeline from Wikimedia EventStreams → Pywikibot producer → Kafka (Docker, KRaft) → Python consumer → Parquet files in `./data/` → DuckDB for queries. Packaged with `uv`, published as a public GitHub repo.
+This is a **learning project**: a real-time streaming pipeline from Wikimedia EventStreams → Python producer (`requests-sse`) → Kafka (Docker, KRaft) → Python consumer → Parquet files in `./data/` → DuckDB for queries. Packaged with `uv`, published as a public GitHub repo.
 
 See `docs/PLAN.md` for the architecture, milestones, and open design decisions.
 

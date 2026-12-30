@@ -2,6 +2,8 @@
 
 A self-study project to learn streaming data engineering by building a real-time pipeline from Wikimedia's public EventStreams feed, packaged with `uv`.
 
+Reference: [GLOSSARY.md](GLOSSARY.md) (terms) and [DECISIONS.md](DECISIONS.md) (decisions and why).
+
 ## Goals
 
 - Learn the core streaming concepts that batch pipelines never force you to deal with: offsets, checkpointing, delivery semantics, flushing, late data, backpressure.
@@ -17,8 +19,8 @@ A self-study project to learn streaming data engineering by building a real-time
 └──────────┬───────────┘
            │ internet
 ┌──────────▼───────────┐      ┌────────────── Docker ──────────────┐
-│ Producer             │      │ ┌────────────────┐  ┌────────────┐ │
-│ (Python + Pywikibot) ├─────►│ │ Kafka (KRaft)  │  │ Kafka UI   │ │
+│ Producer (Python)    │      │ ┌────────────────┐  ┌────────────┐ │
+│ requests-sse client  ├─────►│ │ Kafka (KRaft)  │  │ Kafka UI   │ │
 │ runs via uv          │      │ │ topic: raw     │  │ (optional) │ │
 └──────────────────────┘      │ └───────┬────────┘  └────────────┘ │
                               │         │ named volume              │
@@ -39,7 +41,7 @@ A self-study project to learn streaming data engineering by building a real-time
 | Component | Tool | Runs where | Role |
 |---|---|---|---|
 | Source | Wikimedia EventStreams (SSE) | Wikimedia servers | Live feed of edits and other changes |
-| Producer | Python + Pywikibot + Kafka client | Host, via `uv run` | Reads the stream, writes events to a Kafka topic |
+| Producer | Python + `requests-sse` + Kafka client | Host, via `uv run` | Reads the stream, writes events to a Kafka topic |
 | Broker | Apache Kafka (KRaft mode, no ZooKeeper) | Docker | Durable buffer between ingest and processing |
 | Kafka UI | Any Kafka web UI (optional) | Docker | Browse topics and messages while learning |
 | Consumer | Python + Kafka client | Host, via `uv run` | Reads from Kafka, buffers, flushes Parquet files |
@@ -65,7 +67,7 @@ A self-study project to learn streaming data engineering by building a real-time
 |---|---|---|
 | 1 | Explore the source | I can describe the event schema, events/sec, and the event ID / resume mechanism without looking it up |
 | 2 | Infra | `docker-compose.yml` runs Kafka in KRaft mode with a volume; I can create a topic and send/read a test message from my host |
-| 3 | Producer | Pywikibot events land in the Kafka topic (verified in the UI) |
+| 3 | Producer | EventStreams events, read with `requests-sse`, land in the Kafka topic (verified in the UI) |
 | 4 | Consumer | Parquet files appear in `./data/` via a flush policy; DuckDB can query them |
 | 5 | Reliability | I can kill either process at random, restart it, and explain exactly what was lost or duplicated |
 | 6 | Package | CLI commands for producer and consumer, config, tests using recorded events; clone → `docker compose up` → `uv run` works |
@@ -85,12 +87,12 @@ Answer each with reasoning before writing the code for it.
 8. **Graceful shutdown:** What must happen on Ctrl+C so nothing in memory is lost?
 9. **Bad data:** Drop, crash, or dead-letter events that fail validation?
 10. **Retention:** What Kafka retention fits my laptop, based on measured events/sec × event size?
-11. **Pywikibot setup:** What config does it need just for EventStreams, and how do I keep that clean in the package?
+11. **Source client:** Pywikibot or `requests-sse`? *Decided 2026-12-30: `requests-sse`, so the producer sees each SSE `id:` and owns resume itself (see [milestone-3-progress.md](milestone-3-progress.md)).*
 12. **Querying:** Should DuckDB read the Parquet files directly or load them into a `.duckdb` file? (Consider: one writer per database file.)
 
 ## Package design checklist
 
-- Source, transform, and sink behind interfaces so any one can be swapped (e.g. Pywikibot → raw SSE, Parquet → Iceberg).
+- Source, transform, and sink behind interfaces so any one can be swapped (e.g. `requests-sse` → another SSE client, Parquet → Iceberg).
 - Recorded sample of real events used as a replay source in tests — no live network in unit tests.
 - Configuration via env vars / config file / CLI flags (stream, topic, flush thresholds, output path, filters).
 - Separate CLI entry points for producer and consumer.
