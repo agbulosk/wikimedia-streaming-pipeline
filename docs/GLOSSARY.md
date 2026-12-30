@@ -55,6 +55,9 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Dead-letter queue** (DLQ) | A separate place (e.g. a topic) for events that fail validation, so they don't stop the pipeline and aren't silently dropped. (M1, decision #9) | Rejects / error table |
 | **Poison pill** | An event that crashes the program every time it's processed. If the program crashes on it and resumes from before it, it crashes again, forever. (M3) | A bad row that fails every rerun |
 | **Backfill from a DLQ** | After fixing the code, replaying the stored bad events through it, instead of re-fetching them from the source. (M3) | Reprocessing a rejects table |
+| **CDC** (change data capture) | Streaming a database's changes from its transaction log. The resume position is a log position: Postgres LSN, MySQL binlog position, MongoDB change-stream resume token. (M3) | Incremental load on `updated_at`, but from the log |
+| **Snapshot + deltas** | Feeds without replay: take a full snapshot, then apply numbered changes. A gap in the sequence numbers means take a new snapshot. (M3) | Full reload after an incremental load fails |
+| **Webhook** | The source pushes each event to your HTTP endpoint and retries until you answer OK. No position you can resume from. (M3) | |
 | **Failure mode** | A specific way things go wrong (crash, restart, disconnect, duplicate, loss). (M1) | |
 
 ## The source: Wikimedia EventStreams and SSE
@@ -68,7 +71,7 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **`id:` line** | The **resume token**: your position in the stream, sent just before `data:`. Not part of the JSON. (M1) | |
 | **`event:` line** | The SSE event type, e.g. `message`. (M1) | |
 | **Heartbeat** (`:ok`) | An SSE comment line sent regularly so idle connections aren't closed, and so a quiet stream can be told apart from a dead connection. Not an event. (M1) | |
-| **Resume token** | Your position in Wikimedia's stream: one entry per datacenter topic, with a timestamp or offset. Send it back to continue where you left off. (M1) | High-water mark |
+| **Resume token** | Your position in Wikimedia's stream: one entry per datacenter topic, with a timestamp or offset. Your producer sends it back **to Wikimedia** to continue where it left off. Kafka never reads it; it's copied into a header only so the producer can find it after a restart. Arrives on the SSE `id:` line, not inside the event JSON. (M1, M3) | High-water mark |
 | **`Last-Event-ID`** | The HTTP header you send the resume token in when reconnecting. (M1) | |
 | **`since=`** | URL parameter to start the stream from a time instead of a token. Silently starts at the oldest event if you ask for more than ~7 days. (M1) | `WHERE dt >= …` |
 | **History window** | How far back Wikimedia keeps events (measured ~7 days; docs say 7–31, no guarantee). (M1) | Source retention |
@@ -138,6 +141,9 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 |---|---|---|
 | **Serialization** | Turning the key and value into bytes. Kafka only stores bytes. (M3) | |
 | **Encoding** (UTF-8) | How text becomes bytes. Must be the same every time, or one page could hash to two partitions. (M3) | |
+| **Partitioner** | The producer step that picks a partition from the key's hash, before the message enters the buffer. (M3) | |
+| **Producer ID** / **sequence number** | How idempotence works: each batch carries the producer's ID and a per-partition sequence number, and the broker drops one it has already written, or one that arrives out of order. (M3) | |
+| **Delivery report queue** | Where librdkafka puts each message's result (ack or error) until `poll()` or `flush()` runs your callback. (M3) | |
 | **`produce()`** | Puts a message into the producer's memory buffer and returns *immediately*. Not yet written. (M3) | |
 | **Ack** (acknowledgement) | The broker confirming it wrote a message. Until then, the message exists only in your process's memory. (M3) | The `COMMIT` returning OK |
 | **`acks`** (`0`, `1`, `all`) | When the broker acks: never waits / after the leader writes / after all in-sync replicas write. (M3) | |
@@ -149,6 +155,10 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Idempotent producer** (`enable.idempotence`) | Stops Kafka-side duplicates caused by the producer's own retries. Does **not** stop duplicates from re-reading the source after a crash. (M3) | |
 | **Batching** (`linger.ms`, `batch.size`) | Waiting a little (`linger.ms`) or until a size (`batch.size`) to send several messages at once. Higher throughput, a bit more latency. (M3) | |
 | **`compression.type`** | Compressing batches (e.g. `lz4`, `zstd`) to save network and disk. (M3) | |
+| **`delivery.timeout.ms`** (`message.timeout.ms`) | How long a message may wait and retry before its callback reports failure (default 5 min). Here: covers a short Kafka outage. (M3) | |
+| **Producer buffer** (`queue.buffering.max.messages` / `.kbytes`) | The memory queue `produce()` writes into (default 100,000 messages / 1 GB). (M3) | |
+| **`BufferError`** | Raised by `produce()` when the buffer is full. Backpressure: call `poll()` to let deliveries finish, then retry. (M3) | |
+| **zstd** / **lz4** / **gzip** / **snappy** | Compression codecs. zstd: best ratio; lz4: fastest. Kafka compresses whole batches. (M3) | |
 | **In-flight** | Messages sent but not yet acked. (M3) | |
 
 ## Kafka: consumer

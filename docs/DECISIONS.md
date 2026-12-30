@@ -35,7 +35,8 @@ Every design and architecture decision in this project, with **why** it was made
 | [Kafka client library](#kafka-client-library) | `confluent-kafka` | Decided | M3 |
 | [Message format](#message-format) | Raw value, key `wiki:title` (null if no title), token header, bad events → `raw-dlq` | Decided | M3 |
 | [`raw-dlq` topic](#raw-dlq-topic) | 3 partitions, 7 days / 5 GB per partition / 256 MB segments | Decided | M3 |
-| Reliability settings, resume token, auto topic creation | — | [Open](#still-open) | M3 |
+| [Producer reliability settings (#7)](#producer-reliability-settings-7) | Idempotence on, `acks=all`, `zstd`, `linger.ms` 200, 5 min timeout; stop on final failure | Decided | M3 |
+| Resume token, auto topic creation | — | [Open](#still-open) | M3 |
 
 ## Architecture: Kafka, run in Docker
 
@@ -203,11 +204,23 @@ Details: [milestone-3-progress.md](milestone-3-progress.md).
   - No guaranteed margin past Wikimedia's ~7 days: a bad event noticed after a week may be gone from both. A nearly empty topic's active segment only rolls after `segment.ms` (default 7 days), so events usually last 7–14 days, but that isn't guaranteed.
   - Worst case with both topics flooded ≈ 31.5 GB of Kafka disk, under the 64 GB Docker Desktop limit.
 
+### Producer reliability settings (#7)
+
+- **Decision (2026-12-30):** `enable.idempotence=true` (forces `acks=all`), `compression.type=zstd`, `linger.ms=200`, `delivery.timeout.ms=300000` (default), default retries and buffer limits. When a message finally fails: log it, don't move the token, flush with a time limit, exit non-zero, and replay from the token on restart.
+- **Why:**
+  - Idempotence stops duplicates from the producer's own retries and keeps per-partition order. librdkafka defaults it to off; Java and production use it on.
+  - `acks=all` costs nothing extra with one broker, and is the habit a real cluster needs.
+  - `zstd` gives the best ratio for JSON; CPU doesn't matter at ~50 events/s.
+  - Compression works per batch: the 5 ms default `linger.ms` gives ~1 message per batch at this rate, so 200 ms is what makes compression useful. The 0.2 s of latency doesn't matter before batched Parquet writes.
+  - The 5 min timeout means a shorter Kafka outage only fills the buffer (~15,000 messages, ~20 MB) and loses nothing.
+  - Stopping on a final failure is loud and loses nothing: the token still covers every unconfirmed event.
+- **Rejected:** idempotence off; `acks=1`; `lz4` or no compression; 5 ms or 500 ms linger; retrying failed messages forever (memory grows, per-key order can break); log and skip (silent loss).
+- **Limits and follow-ups:** a Kafka outage over 5 min stops the producer, and someone has to restart it. `BufferError` (buffer full) is backpressure: `poll()` and retry. Measure the real compression ratio in test G.
+
 ## Still open
 
 Milestone 3, in the order they build on each other. Options discussed so far are noted; the decision goes here once settled.
 
-- **Producer reliability settings:** `acks`, idempotence, retries, compression.
 - **Resume token:** where it's stored (a file written atomically, or in message headers), when (after the ack), how often, and how to handle out-of-order acks: periodic `flush()` checkpoint (simplest) vs tracking the contiguous acked prefix.
 - **Auto topic creation:** turn it off in `docker-compose.yml` before the producer runs?
 

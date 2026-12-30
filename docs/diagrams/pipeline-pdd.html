@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wikimedia streaming pipeline: process definition diagram</title>
+<!--
+  Source for docs/diagrams/pipeline-pdd.png. Edit this file, then re-render:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+    --force-device-scale-factor=2 --window-size=1800,2350 \
+    --screenshot=docs/diagrams/pipeline-pdd.png docs/diagrams/pipeline-pdd.html
+-->
+<style>
+  :root {
+    --ink: #1d2433; --muted: #5b6475; --line: #c9cfda; --bg: #ffffff; --panel: #f6f7f9;
+    --src: #2f6fde; --src-bg: #eaf1fd;
+    --prod: #0e8a7a; --prod-bg: #e5f5f2;
+    --kafka: #c2571a; --kafka-bg: #fdefe6;
+    --sink: #5a3fc0; --sink-bg: #efebfb;
+    --plan: #8a93a3; --open: #b7791f; --open-bg: #fdf3e1;
+    --bad: #c03a3a; --bad-bg: #fbeaea;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+  .page { width: 1800px; padding: 44px 50px 40px; }
+  h1 { font-size: 34px; margin: 0 0 4px; letter-spacing: -0.3px; }
+  .sub { color: var(--muted); font-size: 17px; margin-bottom: 14px; }
+  .meta { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 26px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); background: #fff; }
+  .chip b { color: var(--ink); }
+  h2 { font-size: 20px; margin: 30px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); display: flex; align-items: baseline; gap: 10px; }
+  h2 .n { background: var(--ink); color: #fff; border-radius: 6px; padding: 1px 9px; font-size: 15px; }
+  h2 .hint { font-weight: 400; color: var(--muted); font-size: 14px; }
+  code, .mono { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+  .legend { display: flex; gap: 22px; font-size: 13px; color: var(--muted); margin: 6px 0 0; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .sw { width: 22px; height: 14px; border-radius: 3px; border: 2px solid; display: inline-block; }
+
+  /* SVG box contents */
+  .box { width: 100%; height: 100%; padding: 10px 12px; font-size: 13px; line-height: 1.35; overflow: hidden; }
+  .box .t { font-weight: 700; font-size: 15px; margin-bottom: 2px; }
+  .box .s { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .box ul { margin: 0; padding-left: 16px; }
+  .box li { margin: 1px 0; }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase;
+         border-radius: 4px; padding: 1px 6px; margin-left: 4px; vertical-align: 2px; }
+  .tag.done { background: #e3f4e7; color: #23743a; }
+  .tag.wip { background: #e6effc; color: #2457b5; }
+  .tag.plan { background: #eef0f3; color: #59606e; }
+  .tag.open { background: var(--open-bg); color: var(--open); }
+
+  /* Steps */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .step { border: 1px solid var(--line); border-left: 6px solid; border-radius: 8px; padding: 10px 12px 11px; background: #fff; position: relative; }
+  .step .num { position: absolute; top: -11px; left: -14px; width: 26px; height: 26px; border-radius: 50%; color: #fff;
+               font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  .step .t { font-weight: 700; margin-bottom: 3px; }
+  .step .w { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; }
+  .step p { margin: 0; font-size: 13px; }
+  .step ul { margin: 2px 0 0; padding-left: 16px; font-size: 13px; }
+  .s-src { border-left-color: var(--src); } .s-src .num { background: var(--src); }
+  .s-prod { border-left-color: var(--prod); } .s-prod .num { background: var(--prod); }
+  .s-kafka { border-left-color: var(--kafka); } .s-kafka .num { background: var(--kafka); }
+  .s-sink { border-left-color: var(--sink); } .s-sink .num { background: var(--sink); }
+  .s-plan { border-style: dashed; border-left-style: solid; }
+
+  /* Tables */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+  .grid3 { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 22px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; background: var(--panel); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { font-weight: 600; }
+  .ok { color: #23743a; font-weight: 600; }
+  .warn { color: var(--open); font-weight: 600; }
+  .lose { color: var(--bad); font-weight: 600; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fff; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .card li { margin: 2px 0; }
+  .callout { background: var(--panel); border-radius: 8px; padding: 12px 16px; font-size: 14px; }
+  .foot { margin-top: 26px; color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>Wikimedia → Kafka → Parquet: streaming pipeline</h1>
+  <div class="sub">Process definition diagram: architecture, per-event process, reliability model and key design decisions, end to end.</div>
+  <div class="meta">
+    <span class="chip">As of <b>2026-12-30</b></span>
+    <span class="chip">M1 Source <b>done</b></span>
+    <span class="chip">M2 Kafka infra <b>done</b></span>
+    <span class="chip">M3 Producer <b>in progress</b> (design settled, code next)</span>
+    <span class="chip">M4 Consumer · M5 Reliability · M6 Package · M7 README <b>planned</b></span>
+    <span class="chip">Scope: single-laptop learning build; production deltas in §6</span>
+  </div>
+
+  <!-- ============================ 1. ARCHITECTURE ============================ -->
+  <h2><span class="n">1</span> Architecture and deployment layout <span class="hint">where each component runs and how they connect</span></h2>
+
+  <svg width="1700" height="640" viewBox="0 0 1700 640" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Helvetica, Arial, sans-serif">
+    <defs>
+      <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2433"/></marker>
+      <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a93a3"/></marker>
+    </defs>
+
+    <!-- Zones -->
+    <rect x="2" y="20" width="270" height="610" rx="14" fill="#fafbfc" stroke="#c9cfda" stroke-dasharray="6 5"/>
+    <text x="18" y="44" font-size="13" font-weight="700" fill="#5b6475" letter-spacing="0.6">INTERNET</text>
+
+    <rect x="296" y="20" width="1402" height="610" rx="14" fill="#fafbfc" stroke="#5b6475" stroke-width="1.5"/>
+    <text x="312" y="44" font-size="13" font-weight="700" fill="#5b6475" letter-spacing="0.6">YOUR MAC (HOST) · Python 3.12 programs run with uv run</text>
+
+    <rect x="740" y="62" width="520" height="552" rx="12" fill="#fff" stroke="#c2571a" stroke-dasharray="7 5" stroke-width="1.5"/>
+    <text x="756" y="85" font-size="13" font-weight="700" fill="#c2571a" letter-spacing="0.6">DOCKER DESKTOP LINUX VM · docker-compose.yml · compose network</text>
+
+    <!-- Wikimedia -->
+    <rect x="22" y="110" width="230" height="300" rx="10" fill="#eaf1fd" stroke="#2f6fde" stroke-width="2"/>
+    <foreignObject x="22" y="110" width="230" height="300"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#2f6fde">Wikimedia EventStreams</div>
+      <div class="s mono" style="word-break:break-all">stream.wikimedia.org/v2/stream/recentchange</div>
+      <ul>
+        <li>HTTP <b>Server-Sent Events</b> (one long-lived connection)</li>
+        <li>~40–50 events/s, ~1.3 KB each (~5 GB/day raw JSON), bursty</li>
+        <li>Each message: <code>id:</code> = <b>resume token</b>, <code>data:</code> = event JSON</li>
+        <li>Replay via <code>Last-Event-ID</code> or <code>?since=</code>; history ≈ <b>7 days</b>, silent start at oldest beyond it</li>
+        <li>Two datacenters (eqiad, codfw): no order across them</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Producer -->
+    <rect x="340" y="110" width="310" height="300" rx="10" fill="#e5f5f2" stroke="#0e8a7a" stroke-width="2"/>
+    <foreignObject x="340" y="110" width="310" height="300"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#0e8a7a">Producer <span class="tag wip">M3 · in progress</span></div>
+      <div class="s">Python · <code>requests-sse</code> 0.5.3 → <code>confluent-kafka</code> 2.16.2 (librdkafka)</div>
+      <ul>
+        <li>Consumer of Wikimedia, producer to Kafka</li>
+        <li>Parses JSON only to build the key; value sent <b>as received</b></li>
+        <li>Key <code>wiki:title</code> (UTF-8); null if no title</li>
+        <li>Header: resume token</li>
+        <li>Malformed → <code>raw-dlq</code> (never stops)</li>
+        <li><code>enable.idempotence</code>, <code>acks=all</code>, <code>zstd</code>, <code>linger.ms=200</code>, 5 min delivery timeout</li>
+        <li>Advances token only after Kafka ack</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Token store -->
+    <rect x="340" y="458" width="310" height="158" rx="10" fill="#fff" stroke="#b7791f" stroke-width="2" stroke-dasharray="6 4"/>
+    <foreignObject x="340" y="458" width="310" height="158"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#b7791f">Resume token checkpoint <span class="tag open">open decision</span></div>
+      <ul>
+        <li>Saved only after the ack (at-least-once)</li>
+        <li>Options: atomic local file, or read back from the last message's header</li>
+        <li>Out-of-order acks: periodic <code>flush()</code> vs contiguous-acked prefix</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Kafka broker -->
+    <rect x="760" y="102" width="480" height="300" rx="10" fill="#fdefe6" stroke="#c2571a" stroke-width="2"/>
+    <foreignObject x="760" y="102" width="480" height="72"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#c2571a">Kafka broker <span class="tag done">M2 · done</span></div>
+      <div class="s"><code>apache/kafka:4.4.0</code> · KRaft, broker + controller in one process · RF 1 · <code>min.insync.replicas=1</code></div>
+    </div></foreignObject>
+    <rect x="775" y="176" width="222" height="210" rx="8" fill="#fff" stroke="#c2571a"/>
+    <foreignObject x="775" y="176" width="222" height="210"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t">topic <code>raw</code></div>
+      <ul>
+        <li>3 partitions</li>
+        <li>key <code>wiki:title</code> → per-page order</li>
+        <li>value: event JSON as received</li>
+        <li>retention 2 days / 5 GB per partition</li>
+        <li>256 MB segments, zstd batches</li>
+      </ul>
+    </div></foreignObject>
+    <rect x="1007" y="176" width="222" height="210" rx="8" fill="#fff" stroke="#c03a3a"/>
+    <foreignObject x="1007" y="176" width="222" height="210"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#c03a3a">topic <code>raw-dlq</code></div>
+      <ul>
+        <li>3 partitions, null keys</li>
+        <li>malformed events, original bytes</li>
+        <li>headers: error + resume token</li>
+        <li>retention 7 days / 5 GB per partition</li>
+        <li>inspect → fix → replay (backfill)</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Kafka UI -->
+    <rect x="760" y="450" width="225" height="145" rx="10" fill="#fff" stroke="#c2571a" stroke-width="1.5"/>
+    <foreignObject x="760" y="450" width="225" height="145"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t">Kafka UI</div>
+      <div class="s"><code>kafbat/kafka-ui:v1.5.1</code></div>
+      <ul>
+        <li>localhost:8080 (127.0.0.1 only, no login)</li>
+        <li>browse topics, messages, groups</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Volume (cylinder) -->
+    <path d="M1005,470 a115,16 0 0,0 230,0 v112 a115,16 0 0,1 -230,0 z" fill="#fdefe6" stroke="#c2571a" stroke-width="1.5"/>
+    <ellipse cx="1120" cy="470" rx="115" ry="16" fill="#fbe2d2" stroke="#c2571a" stroke-width="1.5"/>
+    <foreignObject x="1005" y="488" width="230" height="110"><div xmlns="http://www.w3.org/1999/xhtml" class="box" style="padding-top:2px">
+      <div class="t">Named volume <code>kafka-data</code></div>
+      <ul>
+        <li>at <code>/var/lib/kafka/data</code></li>
+        <li>segments, offsets, metadata</li>
+        <li>survives <code>down</code>; <code>down -v</code> wipes</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Consumer -->
+    <rect x="1305" y="110" width="370" height="190" rx="10" fill="#efebfb" stroke="#5a3fc0" stroke-width="2" stroke-dasharray="7 4"/>
+    <foreignObject x="1305" y="110" width="370" height="190"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#5a3fc0">Consumer <span class="tag plan">M4 · planned</span></div>
+      <div class="s">Python · <code>confluent-kafka</code> · consumer group</div>
+      <ul>
+        <li>Fetch from <code>raw</code>, select columns, micro-batch in memory</li>
+        <li>Flush policy: count / time / size (#3, open)</li>
+        <li>Commit offsets only <b>after</b> the Parquet file is durable (#5)</li>
+        <li>Up to 3 members share the 3 partitions</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Parquet -->
+    <rect x="1305" y="335" width="370" height="130" rx="10" fill="#fff" stroke="#5a3fc0" stroke-width="2" stroke-dasharray="7 4"/>
+    <foreignObject x="1305" y="335" width="370" height="130"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#5a3fc0">Parquet files in <code>./data/</code> <span class="tag plan">M4</span></div>
+      <ul>
+        <li>Partitioned by UTC date of <code>timestamp</code> (event time; leaning)</li>
+        <li>System of record; git-ignored</li>
+        <li>Late/replayed events land as new files in older dates</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- DuckDB -->
+    <rect x="1305" y="500" width="370" height="100" rx="10" fill="#fff" stroke="#5a3fc0" stroke-width="2" stroke-dasharray="7 4"/>
+    <foreignObject x="1305" y="500" width="370" height="100"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#5a3fc0">DuckDB (in-process) <span class="tag plan">M4</span></div>
+      <ul>
+        <li>Queries Parquet directly; dedup on <code>meta.id</code></li>
+        <li>Gap checks: events per hour</li>
+      </ul>
+    </div></foreignObject>
+
+    <!-- Arrows -->
+    <!-- Wikimedia -> Producer -->
+    <line x1="252" y1="210" x2="338" y2="210" stroke="#1d2433" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="260" y="200" font-size="12" fill="#1d2433">SSE events</text>
+    <!-- Producer -> Wikimedia (Last-Event-ID) -->
+    <line x1="338" y1="330" x2="254" y2="330" stroke="#2f6fde" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+    <text x="258" y="350" font-size="11" fill="#2f6fde">Last-Event-ID</text>
+    <text x="258" y="364" font-size="11" fill="#2f6fde">+ User-Agent</text>
+    <!-- Producer <-> token store -->
+    <line x1="495" y1="412" x2="495" y2="456" stroke="#b7791f" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)" marker-start="url(#ar)"/>
+    <text x="503" y="440" font-size="11.5" fill="#b7791f">save after ack · read on restart</text>
+    <!-- Producer -> Kafka -->
+    <line x1="652" y1="250" x2="758" y2="250" stroke="#1d2433" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="662" y="240" font-size="11.5" fill="#1d2433">produce()</text>
+    <text x="662" y="272" font-size="11" fill="#5b6475">EXTERNAL</text>
+    <text x="662" y="286" font-size="11" fill="#5b6475">localhost:9092</text>
+    <!-- Kafka -> Producer ack -->
+    <path d="M758,350 L705,350 L705,330 L652,330" fill="none" stroke="#c2571a" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+    <text x="662" y="370" font-size="11.5" fill="#c2571a">ack → callback</text>
+    <!-- UI -> Kafka -->
+    <line x1="870" y1="448" x2="870" y2="389" stroke="#8a93a3" stroke-width="2" marker-end="url(#arg)"/>
+    <text x="878" y="424" font-size="11" fill="#5b6475">INTERNAL kafka:19092</text>
+    <!-- Kafka <-> volume -->
+    <line x1="1120" y1="389" x2="1120" y2="452" stroke="#c2571a" stroke-width="2" marker-end="url(#ar)" marker-start="url(#ar)"/>
+    <!-- Kafka -> Consumer -->
+    <line x1="1240" y1="205" x2="1303" y2="205" stroke="#1d2433" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="1248" y="194" font-size="11" fill="#1d2433">fetch</text>
+    <text x="1248" y="226" font-size="11" fill="#5b6475">:9092</text>
+    <!-- Consumer -> Parquet -->
+    <line x1="1490" y1="300" x2="1490" y2="333" stroke="#5a3fc0" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="1498" y="322" font-size="11.5" fill="#5a3fc0">flush micro-batch</text>
+    <!-- Parquet -> DuckDB -->
+    <line x1="1490" y1="465" x2="1490" y2="498" stroke="#5a3fc0" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="1498" y="487" font-size="11.5" fill="#5a3fc0">read_parquet()</text>
+  </svg>
+
+  <div class="legend">
+    <span><i class="sw" style="border-color:#2f6fde;background:#eaf1fd"></i>Source</span>
+    <span><i class="sw" style="border-color:#0e8a7a;background:#e5f5f2"></i>Producer</span>
+    <span><i class="sw" style="border-color:#c2571a;background:#fdefe6"></i>Kafka (Docker)</span>
+    <span><i class="sw" style="border-color:#5a3fc0;background:#efebfb"></i>Consumer / sink / query</span>
+    <span><i class="sw" style="border-color:#8a93a3;border-style:dashed;background:#fff"></i>Dashed = planned or open</span>
+    <span>Solid arrows = data · dashed arrows = control (tokens, acks)</span>
+  </div>
+
+  <!-- ============================ 2. PROCESS ============================ -->
+  <h2><span class="n">2</span> Per-event process <span class="hint">what happens to one event, from Wikimedia to a query</span></h2>
+  <div class="steps">
+    <div class="step s-src"><div class="num">1</div><div class="w">Producer → Wikimedia</div><div class="t">Connect or resume</div>
+      <p>Open SSE with the project User-Agent. On restart, send the saved token as <code>Last-Event-ID</code>; Wikimedia replays from just after it (within ~7 days).</p></div>
+    <div class="step s-prod"><div class="num">2</div><div class="w">Producer</div><div class="t">Receive a message</div>
+      <p><code>requests-sse</code> yields a <code>MessageEvent</code>: <code>data</code> (event JSON) and <code>last_event_id</code> (token). Heartbeats are dropped by the library.</p></div>
+    <div class="step s-prod"><div class="num">3</div><div class="w">Producer</div><div class="t">Validate and route</div>
+      <ul><li><b>Valid:</b> key <code>wiki:title</code> → <code>raw</code></li>
+          <li><b>No title:</b> null key → <code>raw</code> + warning</li>
+          <li><b>Malformed:</b> → <code>raw-dlq</code> + error header</li></ul></div>
+    <div class="step s-prod"><div class="num">4</div><div class="w">Producer (librdkafka)</div><div class="t">Buffer, batch, compress</div>
+      <p><code>produce()</code> returns immediately. Message sits in memory per partition up to 200 ms, then the batch is zstd-compressed and sent. Buffer full → <code>BufferError</code> → <code>poll()</code> (backpressure).</p></div>
+    <div class="step s-kafka"><div class="num">5</div><div class="w">Broker</div><div class="t">Write and acknowledge</div>
+      <p>Appends the batch to the partition's segment on the volume. Idempotence (producer ID + sequence) drops retried duplicates and keeps order. Sends ack with partition + offset.</p></div>
+    <div class="step s-prod"><div class="num">6</div><div class="w">Producer</div><div class="t">Callback → advance checkpoint</div>
+      <p><code>poll()</code>/<code>flush()</code> runs the delivery callback. Only when every earlier event is acked does the token move and get saved. Final failure → stop, exit non-zero, replay from token.</p></div>
+    <div class="step s-sink s-plan"><div class="num">7</div><div class="w">Consumer (M4)</div><div class="t">Fetch, batch, write Parquet</div>
+      <p>Reads <code>raw</code> from its committed offset, picks columns, buffers, flushes a Parquet file into the event-date folder, then commits the offset.</p></div>
+    <div class="step s-sink s-plan"><div class="num">8</div><div class="w">Analyst (M4)</div><div class="t">Query and dedupe</div>
+      <p>DuckDB reads Parquet in place. At-least-once means replays can duplicate: dedupe on <code>meta.id</code>; check hourly counts for gaps.</p></div>
+  </div>
+
+  <div class="callout" style="margin-top:16px">
+    <b>Two independent positions, one rule.</b>
+    The <b>resume token</b> is the producer's position in Wikimedia; the <b>committed offset</b> is the consumer's position in Kafka.
+    Both move only <b>after</b> the downstream write is confirmed (Kafka ack · durable Parquet file). A crash therefore replays a little (duplicates, removed by <code>meta.id</code>) and never skips (no silent loss): <b>at-least-once end to end</b>.
+  </div>
+
+  <!-- ============================ 3 + 4 ============================ -->
+  <div class="grid2">
+    <div>
+      <h2><span class="n">3</span> Failure modes and recovery</h2>
+      <table>
+        <tr><th>Failure</th><th>What happens</th><th>Outcome</th></tr>
+        <tr><td>SSE connection drops</td><td><code>requests-sse</code> reconnects with <code>Last-Event-ID</code> (backoff doubles, uncapped in 0.5.3)</td><td class="ok">No loss</td></tr>
+        <tr><td>Producer crash</td><td>Buffered, un-acked events are lost from memory; restart resumes from last saved token</td><td class="warn">Replay → duplicates</td></tr>
+        <tr><td>Kafka down &lt; 5 min</td><td>Events wait in the producer buffer, sent on recovery</td><td class="ok">No loss</td></tr>
+        <tr><td>Kafka down &gt; 5 min</td><td>Delivery timeout → producer stops; restart replays from token</td><td class="warn">Manual restart</td></tr>
+        <tr><td>Malformed event</td><td>Original sent to <code>raw-dlq</code>; producer keeps going</td><td class="ok">Kept for backfill</td></tr>
+        <tr><td>Ack lost, retry</td><td>Idempotent producer drops the duplicate write</td><td class="ok">No duplicate</td></tr>
+        <tr><td>Consumer crash (M4)</td><td>Restart from last committed offset; uncommitted batch rewritten</td><td class="warn">Replay → duplicates</td></tr>
+        <tr><td>Consumer down &gt; 2 days</td><td>Retention deleted unread data; backfill from Wikimedia with <code>since=</code></td><td class="warn">Backfill needed</td></tr>
+        <tr><td>Producer down &gt; ~7 days</td><td>Wikimedia history gone; no error, silent start at oldest</td><td class="lose">Data gap</td></tr>
+        <tr><td>Volume deleted (<code>down -v</code>)</td><td>All topics, messages, offsets gone (RF 1)</td><td class="lose">Kafka data lost</td></tr>
+      </table>
+    </div>
+    <div>
+      <h2><span class="n">4</span> Key design decisions <span class="hint">full reasoning: docs/DECISIONS.md</span></h2>
+      <table>
+        <tr><th>Decision</th><th>Choice</th><th>Why</th></tr>
+        <tr><td>Buffer</td><td>Kafka between producer and consumer</td><td>Decoupling, replay, multiple readers</td></tr>
+        <tr><td>Delivery</td><td>At-least-once + dedup on <code>meta.id</code></td><td>Gaps are silent and permanent; duplicates are fixable</td></tr>
+        <tr><td>Message key</td><td><code>wiki:title</code></td><td>Per-page order; titles not unique across wikis; even spread</td></tr>
+        <tr><td>Partitions</td><td>3 (raw and raw-dlq)</td><td>Lets 3 consumers share work; can't shrink later</td></tr>
+        <tr><td>Value</td><td>Raw JSON as received</td><td>Landing zone: reprocess after bugs</td></tr>
+        <tr><td>Bad data</td><td>Dead-letter topic, never stop</td><td>No crash loop, no silent loss, replayable</td></tr>
+        <tr><td>Producer safety</td><td>Idempotent, <code>acks=all</code></td><td>No retry duplicates or reordering</td></tr>
+        <tr><td>Throughput / disk</td><td><code>zstd</code>, <code>linger.ms=200</code></td><td>Batches big enough to compress JSON</td></tr>
+        <tr><td>Retention</td><td>raw 2 d · dlq 7 d · 5 GB/partition</td><td>Covers a weekend; caps disk at ~31.5 GB worst case</td></tr>
+        <tr><td>Source client</td><td><code>requests-sse</code></td><td>Exposes the SSE <code>id:</code>; resume logic owned by us</td></tr>
+        <tr><td>Kafka client</td><td><code>confluent-kafka</code></td><td>Industry default; librdkafka config transfers</td></tr>
+        <tr><td>Disk layout</td><td>Parquet by event-date (leaning)</td><td>Late data lands in the right partition</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============================ 5 + 6 + 7 ============================ -->
+  <div class="grid3">
+    <div>
+      <h2><span class="n">5</span> Data contract</h2>
+      <table>
+        <tr><th>Field</th><th>Meaning</th></tr>
+        <tr><td><code>meta.id</code></td><td>UUID per event: dedup key</td></tr>
+        <tr><td><code>timestamp</code></td><td>Event time (Unix s): disk partition</td></tr>
+        <tr><td><code>meta.dt</code></td><td>Entered Wikimedia pipeline (ms)</td></tr>
+        <tr><td><code>wiki</code> + <code>title</code></td><td>Kafka key: one page</td></tr>
+        <tr><td><code>type</code></td><td>edit · new · log · categorize</td></tr>
+        <tr><td><code>revision.old/new</code></td><td>Page version chain</td></tr>
+        <tr><td><code>user</code>, <code>bot</code>, <code>comment</code></td><td>Change details</td></tr>
+        <tr><td><code>$schema</code></td><td><code>/mediawiki/recentchange/1.0.0</code></td></tr>
+      </table>
+      <p style="font-size:12.5px;color:#5b6475;margin:8px 0 0">Kafka message = key <code>wiki:title</code> · value raw JSON · header resume token. Schema enforced downstream (no registry in this build).</p>
+    </div>
+    <div>
+      <h2><span class="n">6</span> This build vs production</h2>
+      <table>
+        <tr><th>Area</th><th>Here</th><th>Production</th></tr>
+        <tr><td>Brokers / RF</td><td>1 / 1</td><td>3+ / 3, <code>min.insync=2</code></td></tr>
+        <tr><td>Controllers</td><td>Combined</td><td>3 dedicated</td></tr>
+        <tr><td>Runtime</td><td>Compose on a laptop</td><td>Kubernetes or managed (MSK, Confluent)</td></tr>
+        <tr><td>Security</td><td>Plaintext, localhost only</td><td>TLS, SASL/mTLS, ACLs</td></tr>
+        <tr><td>Schemas</td><td>Raw JSON</td><td>Avro/Protobuf + registry</td></tr>
+        <tr><td>Monitoring</td><td>Kafka UI, logs</td><td>Prometheus/Grafana, lag alerts</td></tr>
+        <tr><td>Storage</td><td>One volume, days</td><td>Per-broker disks, tiered to S3</td></tr>
+        <tr><td>Uptime</td><td>While Mac is awake</td><td>24/7, rolling upgrades</td></tr>
+        <tr><td>DR</td><td>None</td><td>MirrorMaker 2 / multi-region</td></tr>
+      </table>
+    </div>
+    <div>
+      <h2><span class="n">7</span> Open items and risks</h2>
+      <div class="card" style="margin-bottom:12px">
+        <h3>Open decisions (M3)</h3>
+        <ul>
+          <li>Resume-token storage, save frequency, out-of-order acks across <code>raw</code> + <code>raw-dlq</code></li>
+          <li>Disable auto topic creation (typo → silent new topic)</li>
+        </ul>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <h3>Later milestones</h3>
+        <ul>
+          <li>#3 flush policy · #5 offset commits · #6 dedup strategy</li>
+          <li>#8 graceful shutdown · #9 consumer-side bad data · #12 DuckDB file vs direct</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Known risks</h3>
+        <ul>
+          <li>Single broker: no availability, volume loss = Kafka data loss</li>
+          <li>Wikimedia +1 ms token can skip a same-millisecond event</li>
+          <li>Ordering is "as received", not true edit order</li>
+          <li>Hidden heartbeats: quiet vs dead connection needs a read timeout</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>Source: docs/PLAN.md · docs/DECISIONS.md · docs/milestone-1/2/3-progress.md · docker-compose.yml · terms in docs/GLOSSARY.md</span>
+    <span>github.com/agbulosk/wikimedia-streaming-pipeline</span>
+  </div>
+</div>
+</body>
+</html>

@@ -2,7 +2,7 @@
 
 A self-study project to learn streaming data engineering by building a real-time pipeline from Wikimedia's public EventStreams feed, packaged with `uv`.
 
-Reference: [GLOSSARY.md](GLOSSARY.md) (terms) and [DECISIONS.md](DECISIONS.md) (decisions and why).
+Reference: [GLOSSARY.md](GLOSSARY.md) (terms), [DECISIONS.md](DECISIONS.md) (decisions and why), and the end-to-end [process definition diagram](diagrams/pipeline-pdd.png) ([source](diagrams/pipeline-pdd.html)).
 
 ## Goals
 

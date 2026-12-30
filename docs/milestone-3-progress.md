@@ -109,10 +109,31 @@ Write the decision and the reasoning before writing the code for it.
   - No margin past Wikimedia's ~7 days. A bad event noticed after a week may be gone from both. In practice it usually lasts longer, because a nearly empty topic's active segment only rolls after `segment.ms` (default 7 days), but that isn't guaranteed.
   - Worst-case Kafka disk with both topics flooded ≈ 31.5 GB, under the 64 GB Docker Desktop limit.
 
-**Producer reliability settings:** `acks`, idempotence, retries, compression. *(Part of decision #7.)*
+**Producer reliability settings:** `acks`, idempotence, retries, compression. *(Part of decision #7.)* *(Decided 2026-12-30.)*
 
-- My decision:
+- My decision (`confluent-kafka` / librdkafka config names):
+
+  | Setting | Value | librdkafka default |
+  |---|---|---|
+  | `enable.idempotence` | `true` | `false` |
+  | `acks` | `all` (forced by idempotence) | `all` |
+  | `compression.type` | `zstd` | `none` |
+  | `linger.ms` | `200` | `5` |
+  | `delivery.timeout.ms` | `300000` (5 min, kept) | `300000` |
+  | Retries, buffer limits | defaults (retries bounded by the timeout; 100,000 messages / 1 GB) | |
+
+  - **When a message finally fails** (delivery callback error): log it, don't move the token past it, flush what's left with a time limit, and exit non-zero. On restart, the producer replays from the last safe token.
 - Reasoning:
+  - **Idempotence:** stops duplicates from the producer's own retries and keeps per-partition order when it retries. It's Java's default and standard in production. With one broker, `acks=all` costs nothing extra (`min.insync.replicas=1`), and it's the right habit for a real cluster.
+  - **zstd:** best ratio for JSON. CPU doesn't matter at ~50 events/s. This is what decision #10 counted on to shrink `raw`.
+  - **`linger.ms` 200:** compression works per batch. At ~50 events/s over 3 partitions, the 5 ms default gives ~1 message per batch, which barely compresses. 200 ms gives a few per partition, more in bursts. 0.2 s of added latency doesn't matter before batched Parquet writes.
+  - **5 min timeout:** a Kafka outage shorter than that only fills the buffer (~15,000 messages, ~20 MB) and loses nothing.
+  - **Stop on failure:** loud and safe. The token covers every unconfirmed event, so stopping and replaying is at-least-once working as intended.
+  - **Rejected:** idempotence off (retries can duplicate); `acks=1` (the same on one broker, but loses data on a cluster); `lz4` (faster, worse ratio; not needed); no compression; 5 ms or 500 ms linger; retrying failed messages forever (memory grows, per-key order can break); log and skip (silent loss).
+- Follow-ups:
+  - **Test J now has an expected result:** a Kafka outage under 5 minutes loses nothing. A longer outage makes the producer exit non-zero, and a restart replays from the token.
+  - **`BufferError`** (buffer full) is backpressure, not a failure: call `poll()` to let deliveries finish, then retry the `produce()`.
+  - **Measure the compression ratio** in test G (topic size in the UI vs ~1.3 KB/event).
 
 **Resume token:** where is it stored, when is it saved relative to Kafka's ack, and how often?
 
