@@ -162,10 +162,17 @@ Write the decision and the reasoning before writing the code for it.
   - **Gap:** on an *in-process* reconnect, `requests-sse` re-sends its own, unadjusted token, so the same-millisecond skip can still happen there. Handling reconnects ourselves (library retries off) closes it: see the reconnect plan under #11.
   - If a delivery fails between checkpoints, don't save. Stop instead (reliability decision).
 
-**Auto topic creation:** turn it off in `docker-compose.yml` (`KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`) before the producer runs?
+**Auto topic creation:** turn it off in `docker-compose.yml` (`KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`) before the producer runs? *(Decided 2026-12-30.)*
 
 - My decision:
+  - **Off on the broker:** `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` in `docker-compose.yml`. Topics are only ever created explicitly with `kafka-topics.sh`.
+  - **Producer startup check:** before connecting to Wikimedia, ask the broker for metadata (`list_topics`) and exit non-zero, naming the topic, if `raw` or `raw-dlq` is missing.
 - Reasoning:
+  - With the default (`true`), a misspelled topic name silently creates a new topic with broker defaults (1 partition, 7 days, 1 GB segments). Events go where nobody reads them, which is a silent loss.
+  - Turning it off on the broker protects every client (producer, consumer, `kcat`, UI). The client-side setting (`allow.auto.create.topics`) only protects one program, and only matters if the broker allows auto-creation anyway.
+  - With it off, a missing topic becomes a delivery error after a ~30 s metadata wait, and the producer stops (reliability decision). The startup check fails in seconds instead, before any events are read.
+  - **Rejected:** off in the producer only (other clients can still create topics); leaving it on (relies on noticing stray topics); no startup check (slower, less clear failure).
+- Cost: every topic must be created by hand, including after `down -v`. The README's first-run steps must list both topics.
 
 ## Tests
 
@@ -194,7 +201,9 @@ Write the decision and the reasoning before writing the code for it.
 - [ ] Settle the design decisions above.
 - [x] Add the runtime dependencies (`requests-sse`, a Kafka client), after confirming them. `requests-sse` 0.5.3, `confluent-kafka` 2.16.2 (2026-12-30).
 - [x] Create the `raw-dlq` topic: 3 partitions, 7 days, 5 GB per partition, 256 MB segments (decided above). Created 2026-12-30 with `kafka-topics.sh --create --topic raw-dlq --partitions 3 --replication-factor 1 --config retention.ms=604800000 --config retention.bytes=5368709120 --config segment.bytes=268435456` (via `docker exec kafka … --bootstrap-server kafka:19092`). `--describe` confirmed `PartitionCount: 3`, `ReplicationFactor: 1`, all three configs, and `Leader: 1` for partitions 0–2. A `down -v` deletes it; re-run the command afterwards.
-- [ ] Add `state/` (resume token file) to `.gitignore`.
+- [x] Add `state/` (resume token file) to `.gitignore`. Done 2026-12-30; `git check-ignore` confirms `state/producer_token.json` is ignored.
+- [x] Set `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` in `docker-compose.yml`, recreate the container (`docker compose up -d`), and confirm with `kcat -b localhost:9092 -t no-such-topic -P` that writing to a missing topic now fails. Done 2026-12-30: `up -d` recreated `kafka` (volume kept). `kafka-configs.sh --describe` shows `auto.create.topics.enable=false` from `STATIC_BROKER_CONFIG`, overriding the default `true`. `kcat` → `Delivery failed for message: Broker: Unknown topic or partition`.
+- [x] README: add `raw-dlq` to the first-run topic steps. Done 2026-12-30: section renamed "Create the topics (first run only)"; "Check from the host" now creates the `test` scratch topic explicitly, since auto-creation is off.
 - [ ] Connect to EventStreams with `requests-sse`, sending the project's User-Agent.
 - [ ] Write the producer in `src/wikistream/`: `logging` aliased as `log`, type hints, small functions, every exception path handled.
 - [ ] Unit tests using the recorded fixture (no network): key building, message serialization, token handling.

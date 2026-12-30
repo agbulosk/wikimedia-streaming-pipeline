@@ -119,7 +119,10 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Replicas** / **ISR** (in-sync replicas) | In `--describe`: the brokers holding a copy of a partition, and those fully caught up with the leader. Here both are just broker `1`. (M3) | |
 | **ELR** (eligible leader replicas) | Kafka 4.x: replicas that dropped out of the ISR but are still safe to become leader. Empty with one broker. (M3) | |
 | **`min.insync.replicas`** | With `acks=all`, how many copies must have a message before it's acked. Production: 2 of 3. (M2) | |
-| **Auto topic creation** | Kafka creating a topic the first time a client uses its name. Risk: a typo silently creates a new topic. (M2) | |
+| **Auto topic creation** (`auto.create.topics.enable`) | Kafka creating a topic, with broker defaults, the first time a client uses its name. Default `true`. Risk: a typo silently creates a new topic. Turned off on this project's broker. (M2, M3) | |
+| **`allow.auto.create.topics`** | The client-side switch for auto topic creation. Only matters if the broker allows it, and only protects that one client. (M3) | |
+| **Metadata request** / **`list_topics`** | A client asking the broker which topics and partitions exist. Used for the producer's startup check. (M3) | |
+| **Broker defaults** | Settings a topic gets when none are given: here 1 partition (`num.partitions`), 7-day retention, 1 GB segments. (M3) | |
 | **Hot partition** / **skew** | One partition getting far more traffic than the others, e.g. if the key were `wiki` alone. (M2) | Data skew |
 
 ## Kafka: storage and retention

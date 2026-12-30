@@ -14,7 +14,7 @@ Real-time streaming pipeline: Wikimedia EventStreams → Kafka → Parquet, quer
 - [Running Kafka locally](#running-kafka-locally)
   - [Prerequisites](#prerequisites)
   - [Start](#start)
-  - [Create the raw topic (first run only)](#create-the-raw-topic-first-run-only)
+  - [Create the topics (first run only)](#create-the-topics-first-run-only)
   - [Check from the host](#check-from-the-host)
   - [Stop and reset](#stop-and-reset)
 - [Resources](#resources)
@@ -161,11 +161,12 @@ Lines starting with `[error][cds]` at the top of the log are a disabled Java sta
 
 Open http://localhost:8080 for the Kafka UI (`kafbat/kafka-ui`): topics, messages, and consumer groups with their lag.
 
-### Create the raw topic (first run only)
+### Create the topics (first run only)
 
-The topic is stored on the volume, so this is needed once, and again after `docker compose down -v`:
+Auto topic creation is **off** on the broker, so every topic must be created explicitly (the producer exits at startup if one is missing). Topics are stored on the volume, so this is needed once, and again after `docker compose down -v`:
 
 ```sh
+# raw: every event, as received
 docker exec kafka /opt/kafka/bin/kafka-topics.sh \
   --bootstrap-server kafka:19092 \
   --create --topic raw \
@@ -175,28 +176,41 @@ docker exec kafka /opt/kafka/bin/kafka-topics.sh \
   --config retention.bytes=5368709120 \
   --config segment.bytes=268435456
 
+# raw-dlq: malformed events the producer couldn't key (dead-letter topic)
+docker exec kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:19092 \
+  --create --topic raw-dlq \
+  --partitions 3 \
+  --replication-factor 1 \
+  --config retention.ms=604800000 \
+  --config retention.bytes=5368709120 \
+  --config segment.bytes=268435456
+
 docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --describe --topic raw
+docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --describe --topic raw-dlq
 ```
 
-| Setting | Value | Why |
-|---|---|---|
-| Partitions | 3 | Up to 3 consumers in a group can share the work |
-| Key (set by the producer) | `wiki:title` | Per-page ordering |
-| `retention.ms` | 2 days | Covers a weekend outage; longer gaps can be backfilled from Wikimedia's ~7-day history |
-| `retention.bytes` | 5 GB per partition (15 GB total) | Safety cap for bursts |
-| `segment.bytes` | 256 MB | Old data is deleted in smaller steps |
+| Setting | `raw` | `raw-dlq` | Why |
+|---|---|---|---|
+| Partitions | 3 | 3 | Up to 3 consumers in a group can share the work |
+| Key (set by the producer) | `wiki:title` | none | Per-page ordering; bad events have no reliable key |
+| `retention.ms` | 2 days | 7 days | `raw`: covers a weekend outage. `raw-dlq`: time to inspect, fix and backfill |
+| `retention.bytes` | 5 GB per partition (15 GB total) | same | Safety cap for bursts or a flood of bad events |
+| `segment.bytes` | 256 MB | 256 MB | Old data is deleted in smaller steps |
 
-Full reasoning: [decisions #1 and #10](docs/milestone-2-progress.md#design-decisions-to-settle).
+Full reasoning: [docs/DECISIONS.md](docs/DECISIONS.md) (topic design, retention, `raw-dlq`, auto topic creation).
 
 ### Check from the host
 
 ```sh
 kcat -b localhost:9092 -L -t raw                         # metadata: broker at localhost:9092, 3 partitions
-echo "hello" | kcat -b localhost:9092 -t test -P         # send one message to a scratch topic
+docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 \
+  --create --if-not-exists --topic test --partitions 1 --replication-factor 1   # scratch topic
+echo "hello" | kcat -b localhost:9092 -t test -P         # send one message to the scratch topic
 kcat -b localhost:9092 -t test -C -e                     # read it back, exit at the end
 ```
 
-Sending to `test` creates that topic automatically with broker defaults. Use it only as a scratch topic, never `raw`, for test messages.
+Use `test` only as a scratch topic, never `raw`, for test messages. Because auto topic creation is off, sending to a topic that doesn't exist fails instead of creating it.
 
 ### Stop and reset
 

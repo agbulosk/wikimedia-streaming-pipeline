@@ -225,3 +225,6 @@ __marimo__/
 
 # Pipeline output (Parquet). Never commit stream data.
 data/
+
+# Producer state (resume token checkpoint). Machine-specific, never commit.
+state/

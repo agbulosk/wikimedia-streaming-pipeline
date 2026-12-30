@@ -191,7 +191,7 @@
     <rect x="760" y="102" width="480" height="300" rx="10" fill="#fdefe6" stroke="#c2571a" stroke-width="2"/>
     <foreignObject x="760" y="102" width="480" height="72"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
       <div class="t" style="color:#c2571a">Kafka broker <span class="tag done">M2 · done</span></div>
-      <div class="s"><code>apache/kafka:4.4.0</code> · KRaft, broker + controller in one process · RF 1 · <code>min.insync.replicas=1</code></div>
+      <div class="s"><code>apache/kafka:4.4.0</code> · KRaft, broker + controller in one process · RF 1 · <code>min.insync.replicas=1</code> · auto topic creation <b>off</b></div>
     </div></foreignObject>
     <rect x="775" y="176" width="222" height="210" rx="8" fill="#fff" stroke="#c2571a"/>
     <foreignObject x="775" y="176" width="222" height="210"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
@@ -327,7 +327,7 @@
   <p class="intro">Steps 1–6 run in the producer and the broker (milestone 3); steps 7–8 are the consumer and query side (milestone 4, planned). Colour matches the component in §1.</p>
   <div class="steps big">
     <div class="step s-src"><div class="num">1</div><div class="w">Producer → Wikimedia</div><div class="t">Connect or resume</div>
-      <p>Open SSE with the project User-Agent. On restart, read <code>state/producer_token.json</code>, subtract 1 ms, send it as <code>Last-Event-ID</code>; Wikimedia replays from there (within ~7 days). No file → live end + warning.</p></div>
+      <p>Check <code>raw</code> and <code>raw-dlq</code> exist (else exit). Open SSE with the project User-Agent. On restart, read <code>state/producer_token.json</code>, subtract 1 ms, send it as <code>Last-Event-ID</code>; Wikimedia replays from there (within ~7 days). No file → live end + warning.</p></div>
     <div class="step s-prod"><div class="num">2</div><div class="w">Producer</div><div class="t">Receive a message</div>
       <p><code>requests-sse</code> yields a <code>MessageEvent</code>: <code>data</code> (event JSON) and <code>last_event_id</code> (token). Heartbeats are dropped by the library.</p></div>
     <div class="step s-prod"><div class="num">3</div><div class="w">Producer</div><div class="t">Validate and route</div>
@@ -371,6 +371,7 @@
         <tr><td>Consumer crash (M4)</td><td>Restart from last committed offset; uncommitted batch rewritten</td><td class="warn">Replay → duplicates</td></tr>
         <tr><td>Consumer down &gt; 2 days</td><td>Retention deleted unread data; backfill from Wikimedia with <code>since=</code></td><td class="warn">Backfill needed</td></tr>
         <tr><td>Producer down &gt; ~7 days</td><td>Wikimedia history gone; no error, silent start at oldest</td><td class="lose">Data gap</td></tr>
+        <tr><td>Topic missing or misspelled</td><td>Startup check exits naming the topic; broker won't auto-create it</td><td class="ok">Fails fast, no stray topic</td></tr>
         <tr><td>Volume deleted (<code>down -v</code>)</td><td>All topics, messages, offsets gone (RF 1)</td><td class="lose">Kafka data lost</td></tr>
       </table>
     </div>
@@ -389,6 +390,7 @@
         <tr><td>Retention</td><td>raw 2 d · dlq 7 d · 5 GB/partition</td><td>Covers a weekend; caps disk at ~31.5 GB worst case</td></tr>
         <tr><td>Source client</td><td><code>requests-sse</code></td><td>Exposes the SSE <code>id:</code>; resume logic owned by us</td></tr>
         <tr><td>Kafka client</td><td><code>confluent-kafka</code></td><td>Industry default; librdkafka config transfers</td></tr>
+        <tr><td>Topics</td><td>Auto-create off; startup check</td><td>A typo fails loudly instead of losing data</td></tr>
         <tr><td>Resume token</td><td>Atomic file, 5 s <code>flush()</code> checkpoint, −1 ms</td><td>Only all-acked positions saved; no same-ms skip</td></tr>
         <tr><td>Disk layout</td><td>Parquet by event-date (leaning)</td><td>Late data lands in the right partition</td></tr>
       </table>
@@ -434,9 +436,9 @@
     <div>
       <h2><span class="n">7</span> Open items and risks</h2>
       <div class="card" style="margin-bottom:12px">
-        <h3>Open decisions (M3)</h3>
+        <h3>Milestone 3 status</h3>
         <ul>
-          <li>Disable auto topic creation (typo → silent new topic)</li>
+          <li>All design decisions settled; next: implement and test the producer (tests G–J)</li>
         </ul>
       </div>
       <div class="card" style="margin-bottom:12px">

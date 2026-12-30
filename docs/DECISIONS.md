@@ -37,7 +37,7 @@ Every design and architecture decision in this project, with **why** it was made
 | [`raw-dlq` topic](#raw-dlq-topic) | 3 partitions, 7 days / 5 GB per partition / 256 MB segments | Decided | M3 |
 | [Producer reliability settings (#7)](#producer-reliability-settings-7) | Idempotence on, `acks=all`, `zstd`, `linger.ms` 200, 5 min timeout; stop on final failure | Decided | M3 |
 | [Resume token](#resume-token) | Atomic local file; `flush()` checkpoint every 5 s + on shutdown; live end if none; −1 ms on resume | Decided | M3 |
-| Auto topic creation | — | [Open](#still-open) | M3 |
+| [Auto topic creation](#auto-topic-creation) | Off on the broker; producer checks topics exist at startup | Decided | M3 |
 
 ## Architecture: Kafka, run in Docker
 
@@ -237,10 +237,15 @@ Details: [milestone-3-progress.md](milestone-3-progress.md).
   - In-process reconnects inside `requests-sse` re-send its own, unadjusted token, so the same-millisecond skip remains possible there until reconnects are handled in our own code.
   - Losing the file means starting at the live end: the gap shows in the logs and can be backfilled with `since=` within ~7 days.
 
+### Auto topic creation
+
+- **Decision (2026-12-30):** `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` on the broker; topics are created only with `kafka-topics.sh`. The producer checks that `raw` and `raw-dlq` exist (`list_topics`) before connecting to Wikimedia, and exits non-zero naming any missing topic.
+- **Why:** with the default (`true`), a misspelled topic name silently creates a new topic with broker defaults (1 partition, 7 days, 1 GB segments), and events go where nobody reads them. Turning it off on the broker protects every client. The startup check turns a ~30 s delivery-error wait into an immediate, clear failure before any events are read.
+- **Rejected:** off in the producer only (`allow.auto.create.topics`: protects one program, other clients can still create topics); leaving it on; no startup check.
+- **Limits:** every topic must be created by hand, including after `docker compose down -v`.
+
 ## Still open
 
-Milestone 3, in the order they build on each other. Options discussed so far are noted; the decision goes here once settled.
-
-- **Auto topic creation:** turn it off in `docker-compose.yml` before the producer runs?
+Milestone 3 design is settled. Next: implement the producer.
 
 Later milestones: #3 flush policy, #5 offset commits, #6 duplicates, #8 graceful shutdown, #9 bad data, #12 querying.

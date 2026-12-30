@@ -35,6 +35,10 @@ services:
       KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are only created explicitly (kafka-topics.sh), so a misspelled
+      # topic name fails loudly instead of silently creating a new topic with
+      # broker defaults. See docs/DECISIONS.md#auto-topic-creation.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       # Write data to the named volume. The image creates this folder for the
       # user Kafka runs as; its default (/tmp/kraft-combined-logs) is not prepared.
       KAFKA_LOG_DIRS: /var/lib/kafka/data
