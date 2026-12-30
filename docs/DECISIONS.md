@@ -36,7 +36,8 @@ Every design and architecture decision in this project, with **why** it was made
 | [Message format](#message-format) | Raw value, key `wiki:title` (null if no title), token header, bad events → `raw-dlq` | Decided | M3 |
 | [`raw-dlq` topic](#raw-dlq-topic) | 3 partitions, 7 days / 5 GB per partition / 256 MB segments | Decided | M3 |
 | [Producer reliability settings (#7)](#producer-reliability-settings-7) | Idempotence on, `acks=all`, `zstd`, `linger.ms` 200, 5 min timeout; stop on final failure | Decided | M3 |
-| Resume token, auto topic creation | — | [Open](#still-open) | M3 |
+| [Resume token](#resume-token) | Atomic local file; `flush()` checkpoint every 5 s + on shutdown; live end if none; −1 ms on resume | Decided | M3 |
+| Auto topic creation | — | [Open](#still-open) | M3 |
 
 ## Architecture: Kafka, run in Docker
 
@@ -217,11 +218,29 @@ Details: [milestone-3-progress.md](milestone-3-progress.md).
 - **Rejected:** idempotence off; `acks=1`; `lz4` or no compression; 5 ms or 500 ms linger; retrying failed messages forever (memory grows, per-key order can break); log and skip (silent loss).
 - **Limits and follow-ups:** a Kafka outage over 5 min stops the producer, and someone has to restart it. `BufferError` (buffer full) is backpressure: `poll()` and retry. Measure the real compression ratio in test G.
 
+### Resume token
+
+- **Decision (2026-12-30):**
+  - Store it in `state/producer_token.json` (git-ignored), written atomically (temp file → fsync → rename). The message header keeps a copy for auditing.
+  - Checkpoint every **5 s** and on graceful shutdown: `flush()`, then save the token of the last event read before the flush, only if every delivery since the last checkpoint succeeded.
+  - One producer instance writes to `raw` and `raw-dlq`, so one `flush()` covers both.
+  - No token → start at the live end with a `WARNING`.
+  - On resume, subtract 1 ms from each `timestamp` entry of the token.
+- **Why:**
+  - Acks come back out of order across partitions, so the newest message header can be ahead of an event that never landed. A file only ever holds a token whose events are all acked.
+  - After `flush()` nothing waits in memory, so the periodic checkpoint handles out-of-order acks for both topics with very little code.
+  - 5 s bounds a crash replay to ~250 events (removed by dedup), at a cost of a ~200 ms pause per checkpoint.
+  - The −1 ms turns milestone 1's rare same-millisecond skip into a rare duplicate, consistent with at-least-once.
+  - The atomic write means a crash never leaves half a file.
+- **Rejected:** reading the token back from headers (needs the oldest of each partition's latest token across two topics: complex and easy to get wrong); a compacted state topic like Kafka Connect uses (a third topic, more code, wiped with the volume); 30 s checkpoints (bigger replays); tracking the contiguous acked prefix (more code and edge cases); requiring `--since` or a fixed look-back when there's no token; using the token as is.
+- **Limits:**
+  - In-process reconnects inside `requests-sse` re-send its own, unadjusted token, so the same-millisecond skip remains possible there until reconnects are handled in our own code.
+  - Losing the file means starting at the live end: the gap shows in the logs and can be backfilled with `since=` within ~7 days.
+
 ## Still open
 
 Milestone 3, in the order they build on each other. Options discussed so far are noted; the decision goes here once settled.
 
-- **Resume token:** where it's stored (a file written atomically, or in message headers), when (after the ack), how often, and how to handle out-of-order acks: periodic `flush()` checkpoint (simplest) vs tracking the contiguous acked prefix.
 - **Auto topic creation:** turn it off in `docker-compose.yml` before the producer runs?
 
 Later milestones: #3 flush policy, #5 offset commits, #6 duplicates, #8 graceful shutdown, #9 bad data, #12 querying.

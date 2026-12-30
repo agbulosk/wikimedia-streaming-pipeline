@@ -50,6 +50,9 @@ Plain-language definitions of the terms used in this project, with a batch equiv
 | **Idempotent** | Doing it twice has the same effect as once. (M3) | `MERGE`/upsert instead of `INSERT` |
 | **Checkpoint** | A saved position you can restart from. The resume token and committed offsets are both checkpoints. (M3) | |
 | **High-water mark** (watermark) | The furthest point you've *safely* processed. Only move it after the write is confirmed. (M3) | "Last loaded `updated_at`" in an incremental load |
+| **Atomic write** | Writing a file so a crash leaves either the old version or the new one, never half: write a temp file, fsync it, rename it over the original. Used for the resume token file. (M3) | Swap-in of a fully loaded table |
+| **fsync** | Forcing the operating system to put a file's data on disk now, instead of keeping it in its memory cache for a while. (M3) | |
+| **Checkpoint interval** | How often the position is saved. Shorter means smaller replays after a crash but more pauses and writes. Here: every 5 s. (M3) | Commit frequency |
 | **Contiguous acked prefix** | The latest event for which every earlier event is also confirmed. The safe point to save the token when acks arrive out of order. (M3) | |
 | **Graceful shutdown** | On Ctrl+C, finishing in-flight work (flush, save position) before exiting. (M1, decision #8) | |
 | **Dead-letter queue** (DLQ) | A separate place (e.g. a topic) for events that fail validation, so they don't stop the pipeline and aren't silently dropped. (M1, decision #9) | Rejects / error table |

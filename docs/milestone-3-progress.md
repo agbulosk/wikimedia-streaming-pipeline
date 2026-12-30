@@ -135,10 +135,32 @@ Write the decision and the reasoning before writing the code for it.
   - **`BufferError`** (buffer full) is backpressure, not a failure: call `poll()` to let deliveries finish, then retry the `produce()`.
   - **Measure the compression ratio** in test G (topic size in the UI vs ~1.3 KB/event).
 
-**Resume token:** where is it stored, when is it saved relative to Kafka's ack, and how often?
+**Resume token:** where is it stored, when is it saved relative to Kafka's ack, and how often? *(Decided 2026-12-30.)*
 
 - My decision:
+  - **Where:** a local file, `state/producer_token.json` (git-ignored), written atomically: write a temp file, fsync it, then rename it over the old one. Messages keep the token header too, for auditing.
+  - **When and how often:** a **periodic `flush()` checkpoint every 5 seconds**, plus once on graceful shutdown. Remember the token of the last event read, call `flush()`, and save that token only if every delivery since the last checkpoint succeeded.
+  - **One producer instance** writes to both `raw` and `raw-dlq`, so a single `flush()` covers both topics.
+  - **No saved token** (first run, or the file was deleted): start at the live end and log a `WARNING`. Backfill older data with `since=` if needed.
+  - **+1 ms fix:** before sending a saved token as `Last-Event-ID`, subtract 1 ms from each `timestamp` entry. `offset` entries are left as they are.
 - Reasoning:
+  - **File, not headers:** acks arrive out of order across partitions, so the newest header can be ahead of an event that never landed. Resuming from it would skip that event. Reading back safely means taking the oldest of each partition's latest token across two topics, which is a lot of logic to get wrong. A file is simple, easy to inspect, and only ever holds a token whose events are all acked.
+  - **Atomic write:** a crash mid-write leaves either the old file or the new one, never half a file.
+  - **Periodic flush:** after `flush()`, nothing is waiting in memory, so out-of-order acks can't cause a skip. 5 s means a crash replays at most ~250 events (removed by dedup on `meta.id`). Each flush pauses reading for about one `linger.ms` window (~200 ms), which is fine at this rate.
+  - **Live end when there's no token:** right for a first run. A lost file shows in the logs instead of silently replaying or skipping.
+  - **−1 ms:** turns milestone 1's rare silent skip (another event in the same millisecond) into a rare duplicate, which fits at-least-once.
+  - **Rejected:**
+    - Reading the token back from headers (complex and easy to get wrong).
+    - A compacted state topic (a third topic, more code, and it's wiped with the Kafka volume).
+    - Checkpointing every 30 s (bigger replays).
+    - Tracking the contiguous acked prefix (more code and edge cases).
+    - Requiring `--since` when there's no token, or a fixed look-back (hides a lost file).
+    - Using the token as is.
+- Follow-ups:
+  - Add `state/` to `.gitignore`.
+  - Pass the adjusted token to `requests-sse`'s `EventSource(latest_event_id=…)`.
+  - **Gap:** on an *in-process* reconnect, `requests-sse` re-sends its own, unadjusted token, so the same-millisecond skip can still happen there. Handling reconnects ourselves (library retries off) closes it: see the reconnect plan under #11.
+  - If a delivery fails between checkpoints, don't save. Stop instead (reliability decision).
 
 **Auto topic creation:** turn it off in `docker-compose.yml` (`KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`) before the producer runs?
 
@@ -172,6 +194,7 @@ Write the decision and the reasoning before writing the code for it.
 - [ ] Settle the design decisions above.
 - [x] Add the runtime dependencies (`requests-sse`, a Kafka client), after confirming them. `requests-sse` 0.5.3, `confluent-kafka` 2.16.2 (2026-12-30).
 - [x] Create the `raw-dlq` topic: 3 partitions, 7 days, 5 GB per partition, 256 MB segments (decided above). Created 2026-12-30 with `kafka-topics.sh --create --topic raw-dlq --partitions 3 --replication-factor 1 --config retention.ms=604800000 --config retention.bytes=5368709120 --config segment.bytes=268435456` (via `docker exec kafka … --bootstrap-server kafka:19092`). `--describe` confirmed `PartitionCount: 3`, `ReplicationFactor: 1`, all three configs, and `Leader: 1` for partitions 0–2. A `down -v` deletes it; re-run the command afterwards.
+- [ ] Add `state/` (resume token file) to `.gitignore`.
 - [ ] Connect to EventStreams with `requests-sse`, sending the project's User-Agent.
 - [ ] Write the producer in `src/wikistream/`: `logging` aliased as `log`, type hints, small functions, every exception path handled.
 - [ ] Unit tests using the recorded fixture (no network): key building, message serialization, token handling.

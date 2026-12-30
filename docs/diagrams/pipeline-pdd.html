@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <title>Wikimedia streaming pipeline: process definition diagram</title>
 <!--
-  Source for docs/diagrams/pipeline-pdd.png. Edit this file, then re-render:
+  Source for docs/diagrams/pipeline-pdd.pdf (4 landscape pages). Edit this file, then re-render:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --no-pdf-header-footer \
+    --print-to-pdf=docs/diagrams/pipeline-pdd.pdf docs/diagrams/pipeline-pdd.html
+  Each <section class="pg"> is one 16:9 page (1800 x 1012 px). Check nothing is clipped at a page's bottom.
+  Then re-render the README preview (page 1 only):
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1800,2350 \
-    --screenshot=docs/diagrams/pipeline-pdd.png docs/diagrams/pipeline-pdd.html
+    --force-device-scale-factor=2 --window-size=1800,1004 \
+    --screenshot=docs/diagrams/pipeline-architecture.png docs/diagrams/pipeline-pdd.html
 -->
 <style>
   :root {
@@ -22,7 +26,32 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
-  .page { width: 1800px; padding: 44px 50px 40px; }
+  .page { width: 1800px; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: 1800px 1012px; margin: 0; }
+  .pg { position: relative; width: 1800px; height: 1012px; padding: 40px 50px 70px; overflow: hidden;
+        break-after: page; page-break-after: always; }
+  .pg:last-child { break-after: auto; page-break-after: auto; }
+  @media screen { .pg { border-bottom: 8px solid #e3e6eb; } }
+  .ph { font-size: 13px; color: var(--muted); letter-spacing: .3px; margin-bottom: 6px; }
+  .pf { position: absolute; left: 50px; right: 50px; bottom: 24px; display: flex; justify-content: space-between;
+        font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; }
+  .pg > h2:first-of-type, .pg .first { margin-top: 8px; }
+  .intro { font-size: 16px; color: var(--muted); margin: 0 0 22px; max-width: 1400px; }
+  .steps.big { grid-template-columns: repeat(2, 1fr); gap: 26px 34px; }
+  .steps.big .step { padding: 14px 18px 15px; }
+  .steps.big .step .t { font-size: 20px; }
+  .steps.big .step .w { font-size: 13px; }
+  .steps.big .step p, .steps.big .step ul { font-size: 16.5px; }
+  .callout.big { font-size: 17px; padding: 16px 20px; margin-top: 26px !important; }
+  .steps.big .step .num { width: 32px; height: 32px; font-size: 15px; top: -14px; left: -17px; }
+  .big-tables table { font-size: 16px; }
+  .big-tables th { font-size: 13px; }
+  .big-tables th, .big-tables td { padding: 9px 10px; }
+  .big-tables .card h3 { font-size: 17px; }
+  .big-tables .card ul { font-size: 15.5px; }
+  .big-tables .card li { margin: 4px 0; }
+  .big-tables p { font-size: 14px !important; }
   h1 { font-size: 34px; margin: 0 0 4px; letter-spacing: -0.3px; }
   .sub { color: var(--muted); font-size: 17px; margin-bottom: 14px; }
   .meta { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 26px; }
@@ -84,6 +113,7 @@
 </head>
 <body>
 <div class="page">
+<section class="pg">
 
   <h1>Wikimedia → Kafka → Parquet: streaming pipeline</h1>
   <div class="sub">Process definition diagram: architecture, per-event process, reliability model and key design decisions, end to end.</div>
@@ -130,8 +160,8 @@
     </div></foreignObject>
 
     <!-- Producer -->
-    <rect x="340" y="110" width="310" height="300" rx="10" fill="#e5f5f2" stroke="#0e8a7a" stroke-width="2"/>
-    <foreignObject x="340" y="110" width="310" height="300"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+    <rect x="340" y="110" width="310" height="268" rx="10" fill="#e5f5f2" stroke="#0e8a7a" stroke-width="2"/>
+    <foreignObject x="340" y="110" width="310" height="268"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
       <div class="t" style="color:#0e8a7a">Producer <span class="tag wip">M3 · in progress</span></div>
       <div class="s">Python · <code>requests-sse</code> 0.5.3 → <code>confluent-kafka</code> 2.16.2 (librdkafka)</div>
       <ul>
@@ -146,13 +176,14 @@
     </div></foreignObject>
 
     <!-- Token store -->
-    <rect x="340" y="458" width="310" height="158" rx="10" fill="#fff" stroke="#b7791f" stroke-width="2" stroke-dasharray="6 4"/>
-    <foreignObject x="340" y="458" width="310" height="158"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
-      <div class="t" style="color:#b7791f">Resume token checkpoint <span class="tag open">open decision</span></div>
+    <rect x="340" y="420" width="310" height="196" rx="10" fill="#fff" stroke="#b7791f" stroke-width="2"/>
+    <foreignObject x="340" y="420" width="310" height="196"><div xmlns="http://www.w3.org/1999/xhtml" class="box">
+      <div class="t" style="color:#b7791f">Resume token checkpoint <span class="tag done">decided</span></div>
+      <div class="s"><code>state/producer_token.json</code> · atomic write (temp → fsync → rename)</div>
       <ul>
-        <li>Saved only after the ack (at-least-once)</li>
-        <li>Options: atomic local file, or read back from the last message's header</li>
-        <li>Out-of-order acks: periodic <code>flush()</code> vs contiguous-acked prefix</li>
+        <li>Every 5 s + on shutdown: <code>flush()</code>, then save if all acked</li>
+        <li>One flush covers <code>raw</code> + <code>raw-dlq</code> (out-of-order acks safe)</li>
+        <li>No file → live end + warning · resume with token −1 ms</li>
       </ul>
     </div></foreignObject>
 
@@ -247,20 +278,20 @@
     <line x1="252" y1="210" x2="338" y2="210" stroke="#1d2433" stroke-width="2" marker-end="url(#ar)"/>
     <text x="260" y="200" font-size="12" fill="#1d2433">SSE events</text>
     <!-- Producer -> Wikimedia (Last-Event-ID) -->
-    <line x1="338" y1="330" x2="254" y2="330" stroke="#2f6fde" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
-    <text x="258" y="350" font-size="11" fill="#2f6fde">Last-Event-ID</text>
-    <text x="258" y="364" font-size="11" fill="#2f6fde">+ User-Agent</text>
+    <line x1="338" y1="320" x2="254" y2="320" stroke="#2f6fde" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+    <text x="258" y="340" font-size="11" fill="#2f6fde">Last-Event-ID</text>
+    <text x="258" y="354" font-size="11" fill="#2f6fde">+ User-Agent</text>
     <!-- Producer <-> token store -->
-    <line x1="495" y1="412" x2="495" y2="456" stroke="#b7791f" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)" marker-start="url(#ar)"/>
-    <text x="503" y="440" font-size="11.5" fill="#b7791f">save after ack · read on restart</text>
+    <line x1="495" y1="380" x2="495" y2="418" stroke="#b7791f" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)" marker-start="url(#ar)"/>
+    <text x="503" y="404" font-size="11.5" fill="#b7791f">save after ack · read on restart</text>
     <!-- Producer -> Kafka -->
     <line x1="652" y1="250" x2="758" y2="250" stroke="#1d2433" stroke-width="2" marker-end="url(#ar)"/>
     <text x="662" y="240" font-size="11.5" fill="#1d2433">produce()</text>
     <text x="662" y="272" font-size="11" fill="#5b6475">EXTERNAL</text>
     <text x="662" y="286" font-size="11" fill="#5b6475">localhost:9092</text>
     <!-- Kafka -> Producer ack -->
-    <path d="M758,350 L705,350 L705,330 L652,330" fill="none" stroke="#c2571a" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#ar)"/>
-    <text x="662" y="370" font-size="11.5" fill="#c2571a">ack → callback</text>
+    <path d="M758,340 L705,340 L705,320 L652,320" fill="none" stroke="#c2571a" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+    <text x="662" y="360" font-size="11.5" fill="#c2571a">ack → callback</text>
     <!-- UI -> Kafka -->
     <line x1="870" y1="448" x2="870" y2="389" stroke="#8a93a3" stroke-width="2" marker-end="url(#arg)"/>
     <text x="878" y="424" font-size="11" fill="#5b6475">INTERNAL kafka:19092</text>
@@ -287,11 +318,16 @@
     <span>Solid arrows = data · dashed arrows = control (tokens, acks)</span>
   </div>
 
+  <div class="pf"><span>Architecture and deployment layout</span><span>Page 1 of 4</span></div>
+</section>
+<section class="pg">
+  <div class="ph">Wikimedia → Kafka → Parquet streaming pipeline · process definition diagram · as of 2026-12-30</div>
   <!-- ============================ 2. PROCESS ============================ -->
   <h2><span class="n">2</span> Per-event process <span class="hint">what happens to one event, from Wikimedia to a query</span></h2>
-  <div class="steps">
+  <p class="intro">Steps 1–6 run in the producer and the broker (milestone 3); steps 7–8 are the consumer and query side (milestone 4, planned). Colour matches the component in §1.</p>
+  <div class="steps big">
     <div class="step s-src"><div class="num">1</div><div class="w">Producer → Wikimedia</div><div class="t">Connect or resume</div>
-      <p>Open SSE with the project User-Agent. On restart, send the saved token as <code>Last-Event-ID</code>; Wikimedia replays from just after it (within ~7 days).</p></div>
+      <p>Open SSE with the project User-Agent. On restart, read <code>state/producer_token.json</code>, subtract 1 ms, send it as <code>Last-Event-ID</code>; Wikimedia replays from there (within ~7 days). No file → live end + warning.</p></div>
     <div class="step s-prod"><div class="num">2</div><div class="w">Producer</div><div class="t">Receive a message</div>
       <p><code>requests-sse</code> yields a <code>MessageEvent</code>: <code>data</code> (event JSON) and <code>last_event_id</code> (token). Heartbeats are dropped by the library.</p></div>
     <div class="step s-prod"><div class="num">3</div><div class="w">Producer</div><div class="t">Validate and route</div>
@@ -302,28 +338,32 @@
       <p><code>produce()</code> returns immediately. Message sits in memory per partition up to 200 ms, then the batch is zstd-compressed and sent. Buffer full → <code>BufferError</code> → <code>poll()</code> (backpressure).</p></div>
     <div class="step s-kafka"><div class="num">5</div><div class="w">Broker</div><div class="t">Write and acknowledge</div>
       <p>Appends the batch to the partition's segment on the volume. Idempotence (producer ID + sequence) drops retried duplicates and keeps order. Sends ack with partition + offset.</p></div>
-    <div class="step s-prod"><div class="num">6</div><div class="w">Producer</div><div class="t">Callback → advance checkpoint</div>
-      <p><code>poll()</code>/<code>flush()</code> runs the delivery callback. Only when every earlier event is acked does the token move and get saved. Final failure → stop, exit non-zero, replay from token.</p></div>
+    <div class="step s-prod"><div class="num">6</div><div class="w">Producer</div><div class="t">Callback → checkpoint every 5 s</div>
+      <p><code>poll()</code> runs delivery callbacks. Every 5 s: <code>flush()</code> (all acked, both topics), then atomically save the last token read. Any final failure → don't save, stop, exit non-zero, replay from token.</p></div>
     <div class="step s-sink s-plan"><div class="num">7</div><div class="w">Consumer (M4)</div><div class="t">Fetch, batch, write Parquet</div>
       <p>Reads <code>raw</code> from its committed offset, picks columns, buffers, flushes a Parquet file into the event-date folder, then commits the offset.</p></div>
     <div class="step s-sink s-plan"><div class="num">8</div><div class="w">Analyst (M4)</div><div class="t">Query and dedupe</div>
       <p>DuckDB reads Parquet in place. At-least-once means replays can duplicate: dedupe on <code>meta.id</code>; check hourly counts for gaps.</p></div>
   </div>
 
-  <div class="callout" style="margin-top:16px">
+  <div class="callout big" style="margin-top:16px">
     <b>Two independent positions, one rule.</b>
     The <b>resume token</b> is the producer's position in Wikimedia; the <b>committed offset</b> is the consumer's position in Kafka.
     Both move only <b>after</b> the downstream write is confirmed (Kafka ack · durable Parquet file). A crash therefore replays a little (duplicates, removed by <code>meta.id</code>) and never skips (no silent loss): <b>at-least-once end to end</b>.
   </div>
 
+  <div class="pf"><span>Per-event process and delivery guarantee</span><span>Page 2 of 4</span></div>
+</section>
+<section class="pg">
+  <div class="ph">Wikimedia → Kafka → Parquet streaming pipeline · process definition diagram · as of 2026-12-30</div>
   <!-- ============================ 3 + 4 ============================ -->
-  <div class="grid2">
+  <div class="grid2 big-tables">
     <div>
       <h2><span class="n">3</span> Failure modes and recovery</h2>
       <table>
         <tr><th>Failure</th><th>What happens</th><th>Outcome</th></tr>
         <tr><td>SSE connection drops</td><td><code>requests-sse</code> reconnects with <code>Last-Event-ID</code> (backoff doubles, uncapped in 0.5.3)</td><td class="ok">No loss</td></tr>
-        <tr><td>Producer crash</td><td>Buffered, un-acked events are lost from memory; restart resumes from last saved token</td><td class="warn">Replay → duplicates</td></tr>
+        <tr><td>Producer crash</td><td>Buffered, un-acked events are lost from memory; restart resumes from last checkpoint (≤ 5 s back)</td><td class="warn">Replay → duplicates</td></tr>
         <tr><td>Kafka down &lt; 5 min</td><td>Events wait in the producer buffer, sent on recovery</td><td class="ok">No loss</td></tr>
         <tr><td>Kafka down &gt; 5 min</td><td>Delivery timeout → producer stops; restart replays from token</td><td class="warn">Manual restart</td></tr>
         <tr><td>Malformed event</td><td>Original sent to <code>raw-dlq</code>; producer keeps going</td><td class="ok">Kept for backfill</td></tr>
@@ -349,13 +389,18 @@
         <tr><td>Retention</td><td>raw 2 d · dlq 7 d · 5 GB/partition</td><td>Covers a weekend; caps disk at ~31.5 GB worst case</td></tr>
         <tr><td>Source client</td><td><code>requests-sse</code></td><td>Exposes the SSE <code>id:</code>; resume logic owned by us</td></tr>
         <tr><td>Kafka client</td><td><code>confluent-kafka</code></td><td>Industry default; librdkafka config transfers</td></tr>
+        <tr><td>Resume token</td><td>Atomic file, 5 s <code>flush()</code> checkpoint, −1 ms</td><td>Only all-acked positions saved; no same-ms skip</td></tr>
         <tr><td>Disk layout</td><td>Parquet by event-date (leaning)</td><td>Late data lands in the right partition</td></tr>
       </table>
     </div>
   </div>
 
+  <div class="pf"><span>Failure modes and key design decisions</span><span>Page 3 of 4</span></div>
+</section>
+<section class="pg">
+  <div class="ph">Wikimedia → Kafka → Parquet streaming pipeline · process definition diagram · as of 2026-12-30</div>
   <!-- ============================ 5 + 6 + 7 ============================ -->
-  <div class="grid3">
+  <div class="grid3 big-tables">
     <div>
       <h2><span class="n">5</span> Data contract</h2>
       <table>
@@ -391,7 +436,6 @@
       <div class="card" style="margin-bottom:12px">
         <h3>Open decisions (M3)</h3>
         <ul>
-          <li>Resume-token storage, save frequency, out-of-order acks across <code>raw</code> + <code>raw-dlq</code></li>
           <li>Disable auto topic creation (typo → silent new topic)</li>
         </ul>
       </div>
@@ -406,7 +450,7 @@
         <h3>Known risks</h3>
         <ul>
           <li>Single broker: no availability, volume loss = Kafka data loss</li>
-          <li>Wikimedia +1 ms token can skip a same-millisecond event</li>
+          <li>+1 ms token skip: fixed on restart (−1 ms); still possible on <code>requests-sse</code> in-process reconnects</li>
           <li>Ordering is "as received", not true edit order</li>
           <li>Hidden heartbeats: quiet vs dead connection needs a read timeout</li>
         </ul>
@@ -418,6 +462,8 @@
     <span>Source: docs/PLAN.md · docs/DECISIONS.md · docs/milestone-1/2/3-progress.md · docker-compose.yml · terms in docs/GLOSSARY.md</span>
     <span>github.com/agbulosk/wikimedia-streaming-pipeline</span>
   </div>
+  <div class="pf"><span>Data contract, production deltas, open items</span><span>Page 4 of 4</span></div>
+</section>
 </div>
 </body>
 </html>

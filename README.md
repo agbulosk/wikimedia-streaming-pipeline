@@ -3,6 +3,7 @@ Real-time streaming pipeline: Wikimedia EventStreams → Kafka → Parquet, quer
 
 ## Table of contents
 
+- [Architecture at a glance](#architecture-at-a-glance)
 - [Source: Wikimedia EventStreams](#source-wikimedia-eventstreams)
   - [Endpoint](#endpoint)
   - [Message format (SSE)](#message-format-sse)
@@ -17,6 +18,14 @@ Real-time streaming pipeline: Wikimedia EventStreams → Kafka → Parquet, quer
   - [Check from the host](#check-from-the-host)
   - [Stop and reset](#stop-and-reset)
 - [Resources](#resources)
+
+## Architecture at a glance
+
+Where each component runs and how they connect. Click the image to open the full **4-page process definition diagram (PDF)**: architecture, the per-event process, failure modes and recovery, key design decisions, the data contract, production deltas, and open items.
+
+[![Architecture of the streaming pipeline: Wikimedia EventStreams, producer, Kafka in Docker, consumer, Parquet and DuckDB](docs/diagrams/pipeline-architecture.png)](docs/diagrams/pipeline-pdd.pdf)
+
+Planned components (milestone 4 onwards) are drawn dashed. The reasoning behind each decision is in [docs/DECISIONS.md](docs/DECISIONS.md), terms are explained in [docs/GLOSSARY.md](docs/GLOSSARY.md), and the diagram's editable source is [docs/diagrams/pipeline-pdd.html](docs/diagrams/pipeline-pdd.html).
 
 ## Source: Wikimedia EventStreams
 
